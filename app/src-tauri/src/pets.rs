@@ -24,7 +24,7 @@ struct Builtin {
     sheet: &'static [u8],
 }
 
-const BUILTINS: [Builtin; 2] = [
+const BUILTINS: [Builtin; 4] = [
     Builtin {
         id: "ziz",
         json: include_str!("../../../pets/ziz/pet.json"),
@@ -34,6 +34,16 @@ const BUILTINS: [Builtin; 2] = [
         id: "scraps",
         json: include_str!("../../../pets/scraps/pet.json"),
         sheet: include_bytes!("../../../pets/scraps/spritesheet.webp"),
+    },
+    Builtin {
+        id: "hoot",
+        json: include_str!("../../../pets/hoot/pet.json"),
+        sheet: include_bytes!("../../../pets/hoot/spritesheet.webp"),
+    },
+    Builtin {
+        id: "austin",
+        json: include_str!("../../../pets/austin/pet.json"),
+        sheet: include_bytes!("../../../pets/austin/spritesheet.webp"),
     },
 ];
 
@@ -356,7 +366,7 @@ mod tests {
         let mut pets = Vec::new();
         add_builtin(&mut pets);
         let ids: Vec<&str> = pets.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["ziz", "scraps"]);
+        assert_eq!(ids, ["ziz", "scraps", "hoot", "austin"]);
         for p in &pets {
             assert_eq!(
                 (p.version, p.rows, p.source, p.builtin, p.pixel_art),
@@ -366,11 +376,13 @@ mod tests {
             );
             assert!(atlas_data_url(p).unwrap().starts_with("data:image/webp;base64,UklGR"), "{}", p.id);
         }
-        assert_eq!(pets[0].extra_rows, ["rise", "sleep", "preen", "special", "deliver"]);
+        for p in &pets {
+            assert_eq!(p.extra_rows[..5], ["rise", "sleep", "preen", "special", "deliver"], "{}", p.id);
+        }
         assert_eq!(select(&pets, "").unwrap().id, "ziz", "Ziz is the default");
 
         add_builtin(&mut pets);
-        assert_eq!(pets.len(), 2, "only pets no folder had");
+        assert_eq!(pets.len(), 4, "only pets no folder had");
         let mut with_folder_ziz = vec![PetInfo { builtin: false, ..pets[0].clone() }];
         add_builtin(&mut with_folder_ziz);
         assert_eq!(with_folder_ziz.iter().filter(|p| p.id == "ziz").count(), 1);

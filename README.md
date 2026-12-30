@@ -15,7 +15,7 @@ Press **Control + Option + Space**, or click the pet. A box opens with a small p
 
 ## The pets
 
-Right-click and choose **Pet**. Ziz the phoenix is the default, and Scraps the Tasmanian devil has the same tricks: an entrance, listening, thinking, a cheer when the answer arrives, naps after four quiet minutes, and something to do in between. With Reduce Motion on, both keep still.
+Right-click and choose **Pet**. Ziz the phoenix is the default. Scraps the Tasmanian devil, Hoot the great horned owl and Austin, from the pixel version of him on his website, have the same tricks: an entrance, listening, thinking, a cheer when the answer arrives, naps after four quiet minutes, and something to do in between. With Reduce Motion on, they all keep still.
 
 ## Install
 
@@ -42,10 +42,10 @@ If something goes wrong, look in `~/Library/Logs/com.mareraustin19.ember`. Error
 | `app/src-tauri/src/capture.rs` | The picture of the window |
 | `app/src-tauri/src/ask.rs` | Ties the box, the picture and Claude together |
 | `app/src-tauri/src/update.rs` | Downloads and installs a new version when you ask |
-| `tools/make_ziz.py`, `make_scraps.py`, `make_tray.py` | Draw the pets, and the app and menu bar icons |
+| `tools/make_ziz.py`, `make_scraps.py`, `make_hoot.py`, `make_austin.py`, `make_tray.py` | Draw the pets, and the app and menu bar icons |
 | `tools/pixels.py` | The pixel-art kit they share |
 
-A pet is a folder with `pet.json` and a sprite sheet in the Codex pet format. `extraRows` names rows after the standard eleven: `rise`, `sleep`, `preen`, `special` and `deliver`. Your own pets go in `~/.ember/pets`.
+A pet is a folder with `pet.json` and a sprite sheet in the Codex pet format. `extraRows` names rows after the standard eleven: `rise`, `sleep`, `preen`, `special`, `deliver` and, for a third pastime, `snack`. Your own pets go in `~/.ember/pets`.
 
 Tests: `node --test tests/*.mjs` and `cargo test` in `app/src-tauri`. For the privacy limits, start `tests/fake_api.py` and run the last test step in `.github/workflows/build.yml`.
 
@@ -53,4 +53,4 @@ Build it on a Mac with Rust and Node: `cd app && npm ci && npx tauri build --bun
 
 ## Credits
 
-Built on [Deskchap](https://github.com/lukamaga/deskchap) by Lukash Magalinski, under the [MIT License](LICENSE). Ziz and Scraps are new.
+Built on [Deskchap](https://github.com/lukamaga/deskchap) by Lukash Magalinski, under the [MIT License](LICENSE). The pets are new.

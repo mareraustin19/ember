@@ -19,7 +19,7 @@ const ROW = {
   running: 7,
   review: 8,
 };
-const FIRST_EXTRA_ROW = 11; // `extraRows` in pet.json: rise, sleep, preen, special, deliver
+const FIRST_EXTRA_ROW = 11; // `extraRows` in pet.json: rise, sleep, preen, special, deliver, snack
 
 /** `n` frames of `ms`, the last one `last` ms. */
 function each(n, ms, last) {
@@ -43,10 +43,11 @@ const DURATIONS = {
   preen: each(8, 200, 300),
   special: each(8, 140, 260),
   deliver: each(8, 100, 500),
+  snack: each(8, 380, 700),
 };
 
 // What the pet does by itself now and then, if it has the rows for it.
-const PASTIMES = ["preen", "special", "waving", "jumping"];
+const PASTIMES = ["preen", "special", "snack", "waving", "jumping"];
 const PASTIME_MS = [25000, 70000]; // the shortest and longest wait between two
 const SLEEP_AFTER_MS = 4 * 60 * 1000; // without the cursor near it or a question
 

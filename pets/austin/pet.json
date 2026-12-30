@@ -1,0 +1,16 @@
+{
+  "id": "austin",
+  "displayName": "Austin",
+  "description": "Curly hair, a burgundy backpack and a plate of chicken parm.",
+  "spriteVersionNumber": 2,
+  "spritesheetPath": "spritesheet.webp",
+  "pixelArt": true,
+  "extraRows": [
+    "rise",
+    "sleep",
+    "preen",
+    "special",
+    "deliver",
+    "snack"
+  ]
+}

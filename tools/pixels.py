@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 W, H, S = 96, 104, 2
 COLUMNS = 8
 # The rows after the 11 of the Codex pet format, in order: `extraRows` in pet.json.
+# A pet may add a third pastime after these, "snack".
 EXTRA_ROWS = ["rise", "sleep", "preen", "special", "deliver"]
 
 
@@ -68,6 +69,13 @@ def sheared(l, shift):
         else:
             out[y, :d] = l[y, -d:]
     return out
+
+
+def rotated(l, degrees, cx, cy):
+    """Turned clockwise around a point, without blending."""
+    if not degrees:
+        return l
+    return np.array(Image.fromarray(l, "RGBA").rotate(-degrees, Image.NEAREST, center=(cx, cy)))
 
 
 def outlined(l, c):
@@ -185,9 +193,9 @@ def cell(l):
     return Image.fromarray(l, "RGBA").resize((W * S, H * S), Image.NEAREST)
 
 
-def save(pet, rows):
-    """Writes the sprite sheet. `rows` is 11 lists of layers and then EXTRA_ROWS."""
-    assert len(rows) == 11 + len(EXTRA_ROWS), len(rows)
+def save(pet, rows, extra=EXTRA_ROWS):
+    """Writes the sprite sheet. `rows` is 11 lists of layers and then the `extra` ones."""
+    assert len(rows) == 11 + len(extra), len(rows)
     sheet = Image.new("RGBA", (COLUMNS * W * S, len(rows) * H * S))
     for y, row in enumerate(rows):
         assert 0 < len(row) <= COLUMNS, f"row {y} has {len(row)} cells"

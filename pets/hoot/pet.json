@@ -1,0 +1,15 @@
+{
+  "id": "hoot",
+  "displayName": "Hoot",
+  "description": "A great horned owl who can look behind him.",
+  "spriteVersionNumber": 2,
+  "spritesheetPath": "spritesheet.webp",
+  "pixelArt": true,
+  "extraRows": [
+    "rise",
+    "sleep",
+    "preen",
+    "special",
+    "deliver"
+  ]
+}
