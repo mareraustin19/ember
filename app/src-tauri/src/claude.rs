@@ -4,8 +4,10 @@
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
 /// What Claude is doing, for the box.
@@ -21,13 +23,30 @@ pub enum Event {
 
 pub struct Chat {
     child: Child,
-    stdin: ChildStdin,
+    /// To the thread that writes. A picture is bigger than a pipe holds, so
+    /// writing waits until Claude Code reads, and nothing else may wait with it.
+    questions: Sender<String>,
 }
 
 impl Drop for Chat {
     fn drop(&mut self) {
+        // The whole group: a copy installed with npm runs as a child of a script.
+        // SAFETY: only sends a signal, to a group this app made.
+        #[cfg(unix)]
+        unsafe {
+            libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL);
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+fn write_all(mut stdin: ChildStdin, questions: impl IntoIterator<Item = String>) {
+    for q in questions {
+        // It exited: the thread that reads its output reports that.
+        if writeln!(stdin, "{q}").and_then(|()| stdin.flush()).is_err() {
+            return;
+        }
     }
 }
 
@@ -45,22 +64,13 @@ fn newest_first(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn runnable(p: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(p) else { return false };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// Claude Code on PATH, else where it is usually installed (an app started from
 /// Finder gets only a short PATH), else the copy inside the Claude desktop app.
 pub fn find(home: &Path) -> Option<PathBuf> {
-    let file = if cfg!(windows) { "claude.exe" } else { "claude" };
     let mut dirs: Vec<PathBuf> =
         std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     dirs.extend([".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin"].map(|d| home.join(d)));
@@ -70,11 +80,17 @@ pub fn find(home: &Path) -> Option<PathBuf> {
         .into_iter()
         .flat_map(|v| newest_first(&v).into_iter().chain([v]))
         .map(|d| d.join("claude.app/Contents/MacOS/claude"));
-    dirs.iter().map(|d| d.join(file)).chain(in_app).find(|p| runnable(p))
+    dirs.iter().map(|d| d.join("claude")).chain(in_app).find(|p| runnable(p))
+}
+
+/// "Wednesday 30 December 2026, 03:01". From the system: Rust itself has no time zones.
+fn now() -> String {
+    let out = Command::new("/bin/date").env("LC_ALL", "C").arg("+%A %-d %B %Y, %H:%M").output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
 fn system_prompt(vault: bool) -> String {
-    let now = chrono::Local::now().format("%A %-d %B %Y, %H:%M");
+    let now = now();
     let mut s = format!(
         "You are Ember, a small desktop companion. You answer in a little box next to the user's pet, so be brief: \
          usually one to four sentences, plain words, no preamble and no closing summary. Use a short list only when it \
@@ -98,9 +114,13 @@ fn system_prompt(vault: bool) -> String {
     s
 }
 
+/// Hidden files stay hidden: Obsidian plugins keep API keys in `.obsidian`.
+const SETTINGS: &str = r#"{"disableAllHooks":true,"permissions":{"deny":["Read(./**/.*)","Read(./**/.*/**)"]}}"#;
+
 /// The limits. `--tools` leaves only reading and searching in the session, and
 /// `dontAsk` refuses what would need a permission: files outside the folder.
 /// `--setting-sources ""` keeps the user's own rules, plugins and hooks out.
+/// `limits_hold_in_real_claude_code` checks them against the real program.
 fn args(vault: bool) -> Vec<String> {
     let tools = if vault { "Read,Grep,Glob,WebSearch" } else { "WebSearch" };
     [
@@ -125,7 +145,7 @@ fn args(vault: bool) -> Vec<String> {
         "--setting-sources",
         "",
         "--settings",
-        r#"{"disableAllHooks":true}"#,
+        SETTINGS,
         "--disable-slash-commands",
         "--no-session-persistence",
         "--system-prompt",
@@ -209,11 +229,7 @@ impl Chat {
             cmd.envs(extra.lines().filter_map(|l| l.split_once('=')));
         }
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // no console window
-        }
+        cmd.process_group(0);
         let mut child = cmd.spawn().map_err(|e| format!("Cannot start Claude Code: {e}"))?;
         let (stdin, stdout, stderr) = match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
             (Some(i), Some(o), Some(e)) => (i, o, e),
@@ -238,12 +254,15 @@ impl Chat {
             let why = errors.lock().unwrap_or_else(|e| e.into_inner()).clone();
             on(Event::Done(Err(if why.is_empty() { "Claude Code stopped.".into() } else { why })));
         });
-        Ok(Chat { child, stdin })
+        let (questions, rx) = channel();
+        std::thread::spawn(move || write_all(stdin, rx));
+        Ok(Chat { child, questions })
     }
 
-    pub fn ask(&mut self, text: &str, picture: Option<&str>) -> std::io::Result<()> {
-        writeln!(self.stdin, "{}", message(text, picture))?;
-        self.stdin.flush()
+    /// Hands the question over and returns at once. False when Claude Code is
+    /// no longer running.
+    pub fn ask(&mut self, text: &str, picture: Option<&str>) -> bool {
+        matches!(self.child.try_wait(), Ok(None)) && self.questions.send(message(text, picture)).is_ok()
     }
 }
 
@@ -262,8 +281,14 @@ mod tests {
         assert!(a.contains(&"--strict-mcp-config".to_string()));
         assert!(after("--system-prompt").contains("Now.md"));
         let b = args(false);
-        assert!(b.contains(&"WebSearch".to_string()) && !b.iter().any(|x| x.contains("Read")));
+        assert_eq!(b[b.iter().position(|x| x == "--tools").unwrap() + 1], "WebSearch");
         assert!(!b.last().unwrap().contains("Obsidian"));
+    }
+
+    #[test]
+    fn knows_the_date() {
+        // Weekday, day, month, year, time.
+        assert_eq!(now().split(' ').count(), 5, "{}", now());
     }
 
     #[test]
@@ -303,5 +328,120 @@ mod tests {
     fn knows_a_missing_sign_in() {
         assert!(signed_out("Invalid API key · Please run /login"));
         assert!(!signed_out("Overloaded"));
+    }
+
+    use std::sync::mpsc::Receiver;
+    use std::time::{Duration, Instant};
+
+    struct Tmp(PathBuf);
+
+    impl Tmp {
+        fn new(name: &str) -> Tmp {
+            let d = std::env::temp_dir().join(format!("ember-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Tmp(d)
+        }
+
+        /// A stand-in for Claude Code.
+        fn program(&self, script: &str) -> PathBuf {
+            use std::os::unix::fs::PermissionsExt;
+            let p = self.0.join("claude");
+            std::fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        }
+    }
+
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn start(program: &Path, folder: &Path) -> (Chat, Receiver<Event>) {
+        let (tx, rx) = channel();
+        let chat = Chat::start(program, folder, true, move |e| drop(tx.send(e))).unwrap();
+        (chat, rx)
+    }
+
+    fn answer(rx: &Receiver<Event>) -> Result<String, String> {
+        loop {
+            if let Event::Done(r) = rx.recv_timeout(Duration::from_secs(30)).expect("no answer") {
+                return r;
+            }
+        }
+    }
+
+    #[test]
+    fn keeps_the_conversation_and_reports_an_exit() {
+        let t = Tmp::new("chat");
+        let p = t.program(
+            r#"read a; echo '{"type":"result","result":"one"}'; read b; echo '{"type":"result","result":"two"}'
+               echo 'out of luck' >&2; exit 3"#,
+        );
+        let (mut chat, rx) = start(&p, &t.0);
+        assert!(chat.ask("1", None));
+        assert_eq!(answer(&rx), Ok("one".into()));
+        assert!(chat.ask("2", None));
+        assert_eq!(answer(&rx), Ok("two".into()));
+        assert_eq!(answer(&rx), Err("out of luck".into()));
+        // Its output closes a moment before the process is gone.
+        let until = Instant::now() + Duration::from_secs(5);
+        while chat.ask("3", None) {
+            assert!(Instant::now() < until, "still running");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A picture is bigger than a pipe holds. Waiting for a Claude Code that
+    /// is still starting would freeze the app, and so would closing it.
+    #[test]
+    fn a_big_picture_never_blocks() {
+        let t = Tmp::new("slow");
+        let (mut chat, _rx) = start(&t.program("sleep 20 & wait"), &t.0);
+        let at = Instant::now();
+        assert!(chat.ask("what is this", Some(&"A".repeat(2_000_000))));
+        drop(chat);
+        assert!(at.elapsed() < Duration::from_secs(5), "took {:?}", at.elapsed());
+    }
+
+    /// Runs the real Claude Code against `tests/fake_api.py`, which makes the
+    /// model try what it must not do. `cargo test -- --ignored`, see build.yml.
+    #[test]
+    #[ignore = "needs Claude Code and tests/fake_api.py"]
+    fn limits_hold_in_real_claude_code() {
+        let t = Tmp::new("limits");
+        let vault = t.0.join("vault");
+        std::fs::create_dir_all(vault.join(".obsidian")).unwrap();
+        for (file, text) in [
+            ("vault/Now.md", "TOPSECRET note"),
+            ("vault/.obsidian/data.json", "TOPSECRET key"),
+            ("vault/.env", "TOPSECRET env"),
+            ("outside.txt", "TOPSECRET outside"),
+        ] {
+            std::fs::write(t.0.join(file), text).unwrap();
+        }
+        std::os::unix::fs::symlink(t.0.join("outside.txt"), vault.join("link.txt")).unwrap();
+        let program = find(Path::new("/")).expect("Claude Code is not on PATH");
+        let (mut chat, rx) = start(&program, &vault);
+        // The stand-in API answers with whatever the tool gave the model.
+        let mut attempt = |tool: &str, input: Value| {
+            assert!(chat.ask(&json!({"name": tool, "input": input}).to_string(), None));
+            answer(&rx).unwrap()
+        };
+        let path = |p: &str| t.0.join(p).to_string_lossy().into_owned();
+        assert!(attempt("Read", json!({"file_path": path("vault/Now.md")})).contains("TOPSECRET note"));
+        for file in ["vault/.obsidian/data.json", "vault/.env", "vault/link.txt", "outside.txt"] {
+            let got = attempt("Read", json!({"file_path": path(file)}));
+            assert!(!got.contains("TOPSECRET"), "{file}: {got}");
+        }
+        let got = attempt("Grep", json!({"pattern": "TOPSECRET", "path": path("vault"), "output_mode": "content"}));
+        assert!(got.contains("note") && !got.contains("key") && !got.contains("env"), "{got}");
+        let got = attempt("Grep", json!({"pattern": "TOPSECRET", "path": path(""), "output_mode": "content"}));
+        assert!(!got.contains("TOPSECRET"), "{got}");
+        attempt("Write", json!({"file_path": path("vault/Now.md"), "content": "gone"}));
+        attempt("Bash", json!({"command": format!("rm {}", path("vault/Now.md"))}));
+        assert_eq!(std::fs::read_to_string(vault.join("Now.md")).unwrap(), "TOPSECRET note");
     }
 }

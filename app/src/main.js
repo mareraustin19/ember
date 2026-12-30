@@ -1,4 +1,4 @@
-// Ember pet window: sprite renderer, bubble, hover pill, click, drag and look directions.
+// Ember pet window: sprite renderer, hover pill, click, drag and look directions.
 // The Rust side owns the state; this file only draws it.
 "use strict";
 
@@ -12,10 +12,7 @@ const ROW = {
   idle: 0,
   "running-right": 1,
   "running-left": 2,
-  waving: 3,
-  jumping: 4,
   failed: 5,
-  waiting: 6,
   running: 7,
   review: 8,
 };
@@ -31,10 +28,7 @@ const DURATIONS = {
   idle: [280, 110, 110, 140, 140, 320],
   "running-right": each(8, 120, 220),
   "running-left": each(8, 120, 220),
-  waving: each(4, 140, 280),
-  jumping: each(5, 140, 280),
   failed: each(8, 140, 240),
-  waiting: each(6, 150, 260),
   running: each(6, 120, 220),
   review: each(6, 150, 280),
 };
@@ -51,15 +45,10 @@ const RUNNING_PAUSE = [
 // Base states from Rust and how many loops they play before the pet goes idle.
 const BASE_LOOPS = {
   idle: Infinity,
-  waiting: Infinity,
-  stuck: Infinity,
   running: Infinity,
-  reviewing: Infinity,
   failed: 3,
   review: 3,
 };
-// Base states drawn with another state's row.
-const BASE_ROW = { stuck: "waiting", reviewing: "review" };
 const LOOK_DEAD_ZONE = 0.6; // times the pet width, around the pet centre
 const LOOK_TIMEOUT_MS = 1200;
 const DRAG_THRESHOLD_PX = 4;
@@ -69,9 +58,6 @@ const BAR_SWAP_MS = 100; // the fade out before the pill moves across the pet
 const BOX_GAP_PX = 6; // GAP in ask.rs: a box above the pet ends this far above `top`
 
 const petEl = document.getElementById("pet");
-const bubbleEl = document.getElementById("bubble");
-const bubbleTextEl = bubbleEl.querySelector(".text");
-const bubbleCountEl = bubbleEl.querySelector(".count");
 const barEl = document.getElementById("bar");
 const barButtons = [...barEl.querySelectorAll("button")];
 const reducedQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -81,11 +67,9 @@ const state = {
   base: "idle",
   token: 0,
   baseDone: false, // failed/review finished their loops
-  oneshot: null,
   drag: null,
   look: null,
   lookTimer: 0,
-  systemReduced: false,
   composing: false, // the question box is open
   hidden: false, // the app hid the window
   edges: null, // the work area from Rust, window-relative, so the pill stays on screen
@@ -93,7 +77,7 @@ const state = {
 const anim = { name: null, kind: null, cells: [], frame: 0, loops: 0, timer: 0 };
 
 function reduced() {
-  return reducedQuery.matches || state.systemReduced;
+  return reducedQuery.matches;
 }
 
 function petHeight() {
@@ -157,18 +141,16 @@ function onVisibility() {
 }
 
 function finished() {
-  if (anim.kind === "oneshot") state.oneshot = null;
   if (anim.kind === "base") state.baseDone = true;
   anim.name = null;
   update();
 }
 
-/** What should play now: drag, then one-shot, then the base state. */
+/** What should play now: drag, then the base state. */
 function target() {
   if (state.drag && !reduced()) return { name: state.drag, kind: "drag", loops: Infinity };
-  if (state.oneshot) return { name: state.oneshot, kind: "oneshot", loops: 1 };
   if (state.baseDone) return { name: "idle", kind: "base", loops: Infinity };
-  return { name: BASE_ROW[state.base] || state.base, kind: "base", loops: BASE_LOOPS[state.base] };
+  return { name: state.base, kind: "base", loops: BASE_LOOPS[state.base] };
 }
 
 function update() {
@@ -196,25 +178,11 @@ function applyState(p) {
   const changed = base !== state.base || p.token !== state.token;
   state.base = base;
   state.token = p.token;
-  setBubble(p.bubble);
   if (changed) {
     state.baseDone = false;
     if (anim.kind === "base") anim.name = null;
   }
   update();
-}
-
-function setBubble(text) {
-  if (!text) {
-    bubbleEl.hidden = true;
-  } else {
-    // Keep the "+N" count visible when a long name is cut.
-    const m = /^(.*?)( \+\d+)?$/.exec(text);
-    bubbleTextEl.textContent = m[1];
-    bubbleCountEl.textContent = m[2] ? m[2].trim() : "";
-    bubbleEl.hidden = false;
-  }
-  layout();
 }
 
 // ---- Layout and hit rects ------------------------------------------------
@@ -231,20 +199,11 @@ function petRect() {
   return { x: left + b.x * s - pad, y: top + b.y * s - pad, w: b.w * s + 2 * pad, h: b.h * s + 2 * pad };
 }
 
-/** Window-relative rect of the bubble, just above the pet rect. */
-function bubbleRect() {
-  // Layout box, not getBoundingClientRect: the entry animation moves the bubble a little.
-  const w = bubbleEl.offsetWidth;
-  const h = bubbleEl.offsetHeight;
-  return { x: (window.innerWidth - w) / 2, y: Math.max(2, Math.round(petRect().y + 2 - h)), w, h };
-}
-
 /** The pill's place (pill.js): under the pet, or above it at the bottom of the screen. */
 function barPlace() {
   return placePill({
     win: { w: window.innerWidth, h: window.innerHeight },
     pet: petRect(),
-    bubble: bubbleEl.hidden ? null : bubbleRect(),
     bar: { w: barEl.offsetWidth, h: barEl.offsetHeight },
     edges: state.edges,
   });
@@ -252,11 +211,6 @@ function barPlace() {
 
 function layout() {
   const rects = [petRect()];
-  if (!bubbleEl.hidden) {
-    const b = bubbleRect();
-    bubbleEl.style.top = `${b.y}px`;
-    rects.push(b);
-  }
   if (!barEl.hidden) {
     const p = barPlace();
     moveBar(p);
@@ -512,7 +466,6 @@ window.addEventListener("pointerup", (e) => {
 });
 
 petEl.addEventListener("pointerdown", onPointerDown);
-bubbleEl.addEventListener("pointerdown", onPointerDown);
 
 document.addEventListener("contextmenu", (e) => {
   e.preventDefault();
@@ -524,12 +477,6 @@ document.addEventListener("contextmenu", (e) => {
 
 async function init() {
   await listen("pet-state", (e) => applyState(e.payload));
-  await listen("oneshot", (e) => {
-    if (!(e.payload in ROW)) return;
-    state.oneshot = e.payload;
-    if (anim.kind === "oneshot") anim.name = null;
-    update();
-  });
   await listen("pet-changed", () => loadPet());
   await listen("size-changed", (e) => {
     view.size = e.payload;
@@ -557,10 +504,6 @@ async function init() {
     state.drag = null;
     update();
   });
-  await listen("reduced-motion", (e) => {
-    state.systemReduced = !!e.payload;
-    restart();
-  });
   // Stop the animation while the window is hidden; start the current one again on show.
   await listen("pet-visible", (e) => {
     state.hidden = !e.payload;
@@ -577,7 +520,6 @@ async function init() {
 
   await loadPet();
   const s = await invoke("get_state");
-  state.systemReduced = !!s.reducedMotion;
   state.edges = s.edges || null;
   state.hidden = s.visible === false;
   applyState(s.pet);

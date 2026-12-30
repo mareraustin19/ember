@@ -263,7 +263,6 @@ def main():
     icons = ROOT / "app/src-tauri/icons"
     for name, size in {"icon.png": 512, "32x32.png": 32, "64x64.png": 64, "128x128.png": 128, "128x128@2x.png": 256}.items():
         icon(size).save(icons / name)
-    icon(256).save(icons / "icon.ico", sizes=[(n, n) for n in (16, 32, 48, 64, 256)])
     icns(icons / "icon.icns")
     tray().save(icons / "tray-template.png")
 

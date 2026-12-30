@@ -20,8 +20,7 @@ pub fn near(x: f64, y: f64, (w, h): (f64, f64)) -> bool {
 }
 
 /// The cursor in logical pixels of the window position's space: points on
-/// macOS (the window position is points times the window's `scale` there),
-/// physical pixels divided by `scale` on Windows.
+/// macOS (the window position is points times the window's `scale` there).
 #[cfg(target_os = "macos")]
 pub fn logical(app: &AppHandle, scale: f64) -> Option<(f64, f64)> {
     use std::ffi::c_void;
@@ -53,17 +52,7 @@ pub fn logical(app: &AppHandle, scale: f64) -> Option<(f64, f64)> {
     }
 }
 
-#[cfg(windows)]
-pub fn logical(app: &AppHandle, scale: f64) -> Option<(f64, f64)> {
-    use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
-    let _ = app;
-    let mut p = POINT { x: 0, y: 0 };
-    // SAFETY: GetCursorPos only writes the point it is given.
-    (unsafe { GetCursorPos(&mut p) } != 0).then(|| (p.x as f64 / scale, p.y as f64 / scale))
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(target_os = "macos"))]
 pub fn logical(app: &AppHandle, scale: f64) -> Option<(f64, f64)> {
     app.cursor_position().ok().map(|p| (p.x / scale, p.y / scale))
 }

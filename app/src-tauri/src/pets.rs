@@ -16,8 +16,7 @@ const MAX_PET_JSON_BYTES: u64 = 64 * 1024;
 const SHEET_HEAD_BYTES: u64 = 4096;
 
 /// The pets that ship with Ember, built into the binary. Each is used when no
-/// folder has a pet with its id, for example when the Windows exe runs without
-/// its resources folder. Ember, the first one, is the default.
+/// folder has a pet with its id. Ember, the first one, is the default.
 struct Builtin {
     id: &'static str,
     json: &'static str,
@@ -205,7 +204,7 @@ pub fn add_builtin(pets: &mut Vec<PetInfo>) {
         }
         match builtin(b) {
             Ok(p) => pets.push(p),
-            Err(e) => eprintln!("ember: built-in pet {}: {e}", b.id),
+            Err(e) => log::error!("built-in pet {}: {e}", b.id),
         }
     }
 }

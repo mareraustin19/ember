@@ -74,6 +74,7 @@ function addTurn(q) {
   logEl.append(el);
   logEl.hidden = footEl.hidden = false;
   live = { q, a: "", el: aEl };
+  logEl.setAttribute("aria-busy", "true"); // screen readers wait for the whole answer
   qEl.scrollIntoView({ block: "start" });
 }
 
@@ -85,22 +86,26 @@ function keepUp(draw) {
 }
 
 async function send() {
-  const q = textEl.value.trim();
   if (live) return stop();
+  const q = textEl.value.trim();
   if (sending || !q) return textEl.focus();
   sending = true;
   note("");
+  // Cleared at once, so what you type while it is sent is kept.
+  textEl.value = "";
+  addTurn(q);
   changed();
   // The box may be faster than the picture: wait for it a moment.
-  for (let i = 0; shotKind === "pending" && i < 20; i++) await new Promise((r) => setTimeout(r, 100));
-  addTurn(q);
-  textEl.value = "";
+  for (let i = 0; shotKind === "pending" && i < 30; i++) await new Promise((r) => setTimeout(r, 100));
+  const wanted = shotKind !== "none";
   try {
-    await invoke("ask_send", { text: q });
-    $("shot").hidden = true;
-    shotKind = "none";
+    const seen = await invoke("ask_send", { text: q });
+    if (wanted && !seen) note("Asked without a picture of your window");
+    loadShot();
   } catch (e) {
     finish("error", String(e));
+    // Nothing was sent: the question comes back, unless you typed a new one.
+    if (!textEl.value) textEl.value = q;
   }
   sending = false;
   changed();
@@ -125,6 +130,7 @@ function finish(kind, text) {
   if (!live) return;
   const t = live;
   live = null;
+  logEl.removeAttribute("aria-busy");
   t.el.classList.remove("waiting");
   t.el.classList.toggle("error", kind === "error");
   keepUp(() => render(t.el, text));
@@ -134,7 +140,12 @@ function finish(kind, text) {
 
 async function stop() {
   finish("stopped", live.a || "Stopped.");
+  // No new question until Claude has stopped, or that one would be stopped too.
+  sending = true;
+  changed();
   await invoke("ask_stop").catch(() => {});
+  sending = false;
+  changed();
   // Claude forgot the conversation, so the next question starts a new one.
   note("Stopped. The next question starts fresh.");
   textEl.focus();

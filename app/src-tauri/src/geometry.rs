@@ -3,14 +3,12 @@
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-/// Room above the pet for the bubble, in logical pixels.
-pub const BUBBLE_SPACE: f64 = 40.0;
-/// Room above the bubble for the hover pill (36 high), which goes there when
+/// Room above the pet for the hover pill (36 high), which goes there when
 /// it has no room under the pet at the bottom of the screen.
 pub const PILL_ABOVE_SPACE: f64 = 36.0;
 /// Room under the pet for the hover pill (36 high), its gap and its shadow, in logical pixels.
 pub const BAR_SPACE: f64 = 52.0;
-/// The window is at least this wide so the bubble text fits.
+/// The window is at least this wide so the pill has room to slide.
 pub const MIN_WIDTH: f64 = 220.0;
 /// Gap to the screen corner for the default position, in logical pixels.
 pub const EDGE_MARGIN: f64 = 16.0;
@@ -25,13 +23,13 @@ pub fn pet_height(size: u32) -> f64 {
 
 /// Logical window size for a pet width.
 pub fn window_size(size: u32) -> (f64, f64) {
-    ((size as f64).max(MIN_WIDTH), PILL_ABOVE_SPACE + BUBBLE_SPACE + pet_height(size) + BAR_SPACE)
+    ((size as f64).max(MIN_WIDTH), PILL_ABOVE_SPACE + pet_height(size) + BAR_SPACE)
 }
 
 /// Offset from the window's top-left corner to the pet centre, logical pixels.
-/// The pet sits between the bubble space and the bar space, centred.
+/// The pet sits between the two pill spaces, centred.
 pub fn center_offset(size: u32) -> (f64, f64) {
-    (window_size(size).0 / 2.0, PILL_ABOVE_SPACE + BUBBLE_SPACE + pet_height(size) / 2.0)
+    (window_size(size).0 / 2.0, PILL_ABOVE_SPACE + pet_height(size) / 2.0)
 }
 
 /// The work area of the pet's display as seen from the pet window, in logical
@@ -77,7 +75,7 @@ pub fn hit(rects: &[Rect], x: f64, y: f64) -> bool {
 
 /// The pet centre for the bottom-right corner of a work area (physical pixels).
 /// The window, not just the pet, keeps the margin to the right and bottom edges,
-/// so a wide bubble and the bar are not cut off.
+/// so the pill is not cut off.
 pub fn default_center(work: Rect, size: u32, scale: f64) -> (f64, f64) {
     (
         work.x + work.w - (EDGE_MARGIN + window_size(size).0 / 2.0) * scale,
@@ -177,10 +175,10 @@ mod tests {
 
     #[test]
     fn sizes() {
-        assert_eq!(window_size(120), (220.0, 258.0));
-        assert_eq!(window_size(240), (240.0, 388.0));
-        assert_eq!(center_offset(120), (110.0, 141.0));
-        assert_eq!(center_offset(240), (120.0, 206.0));
+        assert_eq!(window_size(120), (220.0, 218.0));
+        assert_eq!(window_size(240), (240.0, 348.0));
+        assert_eq!(center_offset(120), (110.0, 101.0));
+        assert_eq!(center_offset(240), (120.0, 166.0));
         assert_eq!(pet_height(96), 104.0);
     }
 

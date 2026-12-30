@@ -1,7 +1,8 @@
 //! Ember: a desktop pet you can ask. Built on Deskchap by Lukash Magalinski (MIT).
 //!
-//! Threads: the slow poll (pets and reduced motion, 15 s) and the cursor poll
-//! (40 ms near the pet, else 100 ms). They share `Core` behind one mutex.
+//! Threads: the cursor poll (40 ms near the pet, else 100 ms), and in `ask.rs`
+//! one per picture and per answer. They share `Core` behind one mutex, and
+//! `ask.rs` has its own; lock that one first when both are needed.
 //! Rule: never call a Tauri window or menu API while holding that mutex, because
 //! those calls may wait for the main thread, which may be waiting for the mutex.
 
@@ -16,7 +17,7 @@ mod pets;
 mod settings;
 mod vault;
 
-use geometry::{Rect, BAR_SPACE, BUBBLE_SPACE};
+use geometry::{Rect, BAR_SPACE};
 use serde::Serialize;
 use serde_json::{json, Value};
 use settings::Settings;
@@ -50,7 +51,6 @@ struct PetState {
     state: &'static str,
     /// Changes with every new state, so the same one twice plays again.
     token: u64,
-    bubble: Option<String>,
 }
 
 /// Shared app state.
@@ -60,13 +60,11 @@ struct Core {
     settings_path: PathBuf,
     pet_roots: Vec<(PathBuf, &'static str)>,
     pets: Vec<pets::PetInfo>,
-    pet_errors: Vec<String>,
     pet: Option<pets::PetInfo>,
     pet_state: PetState,
     hidden: bool,
     hit_rects: Vec<Rect>,
     moves: geometry::MoveTracker,
-    reduced_motion: bool,
     /// Set when the window moved or changed scale, so the cursor poll reads its
     /// position again.
     window_moved: bool,
@@ -81,7 +79,7 @@ impl Core {
         !self.hidden && self.pet.is_some()
     }
 
-    fn menu_model(&self) -> menu::MenuModel {
+    fn menu_model(&self, vault: Option<String>) -> menu::MenuModel {
         menu::MenuModel {
             pets: self.pets.iter().map(|p| (p.id.clone(), p.display_name.clone())).collect(),
             pet: self.pet.as_ref().map(|p| p.id.clone()),
@@ -91,7 +89,7 @@ impl Core {
             shortcut: (!self.shortcut_taken).then(|| self.settings.shortcut.clone()),
             see_window: self.settings.see_window,
             read_vault: self.settings.read_vault,
-            vault: vault::find(&self.home).map(|v| vault::name(&v)),
+            vault,
         }
     }
 }
@@ -114,16 +112,25 @@ fn set_mood(app: &AppHandle, mood: Mood) {
     let st = {
         let shared = core(app);
         let mut c = shared.lock();
-        let (state, bubble) = match mood {
-            Mood::Idle => ("idle", None),
-            Mood::Thinking => ("running", None),
-            Mood::Answered => ("review", None),
-            Mood::Failed => ("failed", None),
+        let state = match mood {
+            Mood::Idle => "idle",
+            Mood::Thinking => "running",
+            Mood::Answered => "review",
+            Mood::Failed => "failed",
         };
-        c.pet_state = PetState { state, token: c.pet_state.token + 1, bubble };
+        c.pet_state = PetState { state, token: c.pet_state.token + 1 };
         c.pet_state.clone()
     };
     let _ = app.emit("pet-state", st);
+}
+
+/// The menu for the current settings. Looks for the vault on disk, so without the lock.
+fn menu_model(app: &AppHandle) -> menu::MenuModel {
+    let shared = core(app);
+    let home = shared.lock().home.clone();
+    let vault = vault::find(&home).map(|v| vault::name(&v));
+    let model = shared.lock().menu_model(vault);
+    model
 }
 
 /// Applies the show rule and rebuilds the tray menu. The menu toggles a check
@@ -131,24 +138,17 @@ fn set_mood(app: &AppHandle, mood: Mood) {
 fn refresh(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let (want, model) = {
-            let shared = core(&a);
-            let c = shared.lock();
-            (c.visible(), c.menu_model())
-        };
+        let want = core(&a).lock().visible();
         if let Some(w) = a.get_webview_window(PET_WINDOW) {
             if want {
                 let _ = w.show();
-                // Windows gives a shown top-level window a taskbar button again.
-                #[cfg(windows)]
-                let _ = w.set_skip_taskbar(true);
             } else {
                 let _ = w.hide();
             }
             // The page stops its animation while the window is hidden.
             let _ = a.emit_to(PET_WINDOW, "pet-visible", want);
         }
-        if let (Some(tray), Ok(menu)) = (a.tray_by_id(TRAY_ID), menu::build(&a, &model)) {
+        if let (Some(tray), Ok(menu)) = (a.tray_by_id(TRAY_ID), menu::build(&a, &menu_model(&a))) {
             let _ = tray.set_menu(Some(menu));
         }
     });
@@ -159,15 +159,12 @@ fn rescan_pets(app: &AppHandle) {
     let shared = core(app);
     let roots = shared.lock().pet_roots.clone();
     let (mut found, errors) = pets::discover(&roots);
+    for e in &errors {
+        log::warn!("skipping pet {e}");
+    }
     pets::add_builtin(&mut found);
     let changed = {
         let mut c = shared.lock();
-        if errors != c.pet_errors {
-            for e in &errors {
-                eprintln!("ember: skipping pet {e}");
-            }
-            c.pet_errors = errors;
-        }
         c.pets = found;
         let selected = pets::select(&c.pets, &c.settings.pet).cloned();
         let changed = selected != c.pet;
@@ -204,6 +201,9 @@ fn update_settings(app: &AppHandle, f: impl FnOnce(&mut Settings)) {
             let _ = app.emit("pet-changed", ());
         }
     }
+    if (before.see_window, before.read_vault) != (after.see_window, after.read_vault) {
+        ask::settings_changed(app);
+    }
     if before.size != after.size {
         resize_window(app, before.size, after.size);
         // Only the size: the frontend rescales without loading the sprite sheet again.
@@ -222,7 +222,7 @@ fn save_settings(shared: &Shared) {
         (c.settings_path.clone(), c.settings.clone())
     };
     if let Err(e) = settings::save(&path, &latest) {
-        eprintln!("ember: cannot save settings: {e}");
+        log::error!("cannot save settings: {e}");
     }
 }
 
@@ -283,7 +283,7 @@ fn toggle_login(app: &AppHandle) {
     let result = if enable { auto.enable() } else { auto.disable() };
     match result {
         Ok(()) => update_settings(app, |s| s.launch_at_login = enable),
-        Err(e) => eprintln!("ember: launch at login: {e}"),
+        Err(e) => log::error!("launch at login: {e}"),
     }
 }
 
@@ -295,12 +295,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         Some(Action::Size(n)) => {
             update_settings(app, |s| s.size = n.clamp(settings::MIN_SIZE, settings::MAX_SIZE));
         }
-        Some(Action::CustomSize) => {
-            // Built off the main thread: creating a window inside a menu handler can
-            // deadlock on Windows.
-            let a = app.clone();
-            std::thread::spawn(move || open_size_window(&a));
-        }
+        Some(Action::CustomSize) => open_size_window(app),
         Some(Action::ToggleWindow) => update_settings(app, |s| s.see_window = !s.see_window),
         Some(Action::ToggleVault) => update_settings(app, |s| s.read_vault = !s.read_vault),
         Some(Action::ToggleLogin) => toggle_login(app),
@@ -310,36 +305,6 @@ fn on_menu(app: &AppHandle, id: &str) {
         None => return,
     }
     refresh(app);
-}
-
-/// Looks for new pets and the system's reduced motion setting.
-fn slow_loop(app: AppHandle) {
-    loop {
-        std::thread::sleep(Duration::from_secs(15));
-        rescan_pets(&app);
-        let reduced = system_reduced_motion();
-        let changed = std::mem::replace(&mut core(&app).lock().reduced_motion, reduced) != reduced;
-        if changed {
-            let _ = app.emit("reduced-motion", reduced);
-        }
-    }
-}
-
-/// macOS keeps "Reduce motion" in the universal access defaults. The webview's
-/// `prefers-reduced-motion` usually reflects it too; this is a second source.
-fn system_reduced_motion() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("defaults")
-            .args(["read", "com.apple.universalaccess", "reduceMotion"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
-            .unwrap_or(false)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
 }
 
 /// Click-through, look-direction cursor data and the end of drags. Polls fast
@@ -443,14 +408,14 @@ async fn get_pet(app: AppHandle) -> Result<Value, String> {
     };
     let Some(pet) = pet else { return Ok(Value::Null) };
     let atlas = pets::atlas_data_url(&pet)?;
-    Ok(json!({"pet": pet, "atlas": atlas, "size": size, "bubbleSpace": BUBBLE_SPACE, "barSpace": BAR_SPACE}))
+    Ok(json!({"pet": pet, "atlas": atlas, "size": size, "barSpace": BAR_SPACE}))
 }
 
 #[tauri::command]
 fn get_state(app: AppHandle) -> Value {
     let shared = core(&app);
     let c = shared.lock();
-    json!({"pet": c.pet_state, "reducedMotion": c.reduced_motion, "visible": c.visible(), "edges": c.edges})
+    json!({"pet": c.pet_state, "visible": c.visible(), "edges": c.edges})
 }
 
 #[tauri::command]
@@ -479,7 +444,7 @@ fn open_size_window(app: &AppHandle) {
         Ok(w) => {
             let _ = w.set_focus();
         }
-        Err(e) => eprintln!("ember: cannot open the size window: {e}"),
+        Err(e) => log::error!("cannot open the size window: {e}"),
     }
 }
 
@@ -496,8 +461,9 @@ fn set_size(app: AppHandle, size: u32) {
 
 #[tauri::command]
 async fn show_menu(app: AppHandle, window: tauri::Window) -> Result<(), String> {
-    let model = core(&app).lock().menu_model();
-    let m = menu::build(&app, &model).map_err(|e| e.to_string())?;
+    // New pet folders show up when you open the menu.
+    rescan_pets(&app);
+    let m = menu::build(&app, &menu_model(&app)).map_err(|e| e.to_string())?;
     window.popup_menu(&m).map_err(|e| e.to_string())
 }
 
@@ -525,13 +491,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         settings_path,
         pet_roots,
         pets: Vec::new(),
-        pet_errors: Vec::new(),
         pet: None,
         pet_state: PetState { state: "idle", ..Default::default() },
         hidden: false,
         hit_rects: Vec::new(),
         moves: Default::default(),
-        reduced_motion: system_reduced_motion(),
         window_moved: true,
         edges: None,
         shortcut_taken: false,
@@ -572,14 +536,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
     place_window(&handle);
 
-    let model = core(&handle).lock().menu_model();
-    let tray_menu = menu::build(&handle, &model)?;
+    let tray_menu = menu::build(&handle, &menu_model(&handle))?;
     let mut tray = TrayIconBuilder::with_id(TRAY_ID).menu(&tray_menu).show_menu_on_left_click(true).tooltip("Ember");
     #[cfg(target_os = "macos")]
     {
-        tray = tray
-            .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?)
-            .icon_as_template(true);
+        tray = tray.icon_templated(tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?);
     }
     #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
@@ -588,13 +549,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tray.build(app)?;
 
     if let Err(e) = handle.global_shortcut().register(shortcut.as_str()) {
-        eprintln!("ember: shortcut {shortcut}: {e}");
+        log::error!("shortcut {shortcut}: {e}");
         core(&handle).lock().shortcut_taken = true;
     }
     refresh(&handle);
 
-    let a = handle.clone();
-    std::thread::spawn(move || slow_loop(a));
     std::thread::spawn(move || cursor_loop(handle, win));
     Ok(())
 }
@@ -613,6 +572,8 @@ pub fn run() {
     tauri::Builder::default()
         // A second launch shows the pet again.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_pet_again(app)))
+        // ~/Library/Logs/com.mareraustin19.ember. Never questions or answers.
+        .plugin(tauri_plugin_log::Builder::new().level(log::LevelFilter::Warn).max_file_size(200_000).build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()

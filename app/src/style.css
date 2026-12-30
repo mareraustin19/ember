@@ -33,51 +33,6 @@ body {
   image-rendering: pixelated;
 }
 
-/* Small dark pill above the pet. main.js sets `top` to sit just above the sprite. */
-#bubble {
-  position: absolute;
-  top: 4px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  box-sizing: border-box;
-  max-width: calc(100% - 8px);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(22, 22, 26, 0.86);
-  color: #fff;
-  white-space: nowrap;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  animation: bubble-in 160ms ease-out;
-}
-
-#bubble[hidden] {
-  display: none;
-}
-
-#bubble .text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-#bubble .count {
-  flex: none;
-  margin-left: 4px;
-  opacity: 0.7;
-}
-
-#bubble .count:empty {
-  display: none;
-}
-
-@keyframes bubble-in {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(3px);
-  }
-}
-
 /* Hover pill under the pet: Write and Speak, like the Codex pet. main.js sets `left`
    and `top` (pill.js: under the pet, or above it at the bottom of the screen, and
    inside the work area at the sides) and shows it while the cursor is over the pet
@@ -206,7 +161,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #bubble,
   #bar {
     animation: none;
     transition: none;

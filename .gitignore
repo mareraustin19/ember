@@ -5,21 +5,8 @@ node_modules/
 target/
 app/src-tauri/gen/schemas/
 
-# Release files staged by hand (the release workflow writes dist/ too)
-/dist/
-
 # Python
 __pycache__/
-*.pyc
 
-# OS files
+# macOS
 .DS_Store
-Thumbs.db
-desktop.ini
-
-# Quick drafts from tools/make_*.py --row
-tools/*-draft.png
-
-# Written by `claude --plugin-dir plugin` when run from the repo
-plugin/tsconfig.json
-plugin/.claude-plugin/types/

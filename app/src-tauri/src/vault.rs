@@ -4,13 +4,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 fn list_file(home: &Path) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/obsidian/obsidian.json")
-    } else if cfg!(windows) {
-        home.join("AppData/Roaming/obsidian/obsidian.json")
-    } else {
-        home.join(".config/obsidian/obsidian.json")
-    }
+    let dir = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".config" };
+    home.join(dir).join("obsidian/obsidian.json")
 }
 
 /// The vault that is open in Obsidian, else the one opened last.

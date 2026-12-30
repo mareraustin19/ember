@@ -5,5 +5,10 @@
   <!-- No Dock icon, also during launch. The app sets the Accessory policy at runtime too. -->
   <key>LSUIElement</key>
   <true/>
+  <!-- Shown when macOS asks, for a vault in one of these folders. -->
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Ember reads your Obsidian vault to answer questions about your notes.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Ember reads your Obsidian vault to answer questions about your notes.</string>
 </dict>
 </plist>

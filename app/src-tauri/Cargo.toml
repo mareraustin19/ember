@@ -20,10 +20,12 @@ tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+log = "0.4"
+tauri-plugin-log = "2"
+libc = "0.2"
 imagesize = "0.14"
 base64 = "0.22"
 arboard = { version = "3.7", default-features = false }
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -37,17 +39,12 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 objc2-core-foundation = "0.3"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow"] }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = [
-  "Win32_Foundation",
-  "Win32_System_Registry",
-  "Win32_UI_Input_KeyboardAndMouse",
-  "Win32_UI_WindowsAndMessaging",
-] }
-
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"

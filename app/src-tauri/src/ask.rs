@@ -8,6 +8,7 @@ use crate::{core, set_mood, show_pet_again, vault, Mood, PET_WINDOW};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -22,6 +23,8 @@ const MAX_HEIGHT: f64 = 480.0;
 const MARGIN: f64 = 12.0;
 /// Gap between the pet and the box when the box is above the pet.
 const GAP: f64 = 6.0;
+/// Claude counts as stuck when nothing at all came from it for this long.
+const SILENCE: Duration = Duration::from_secs(120);
 
 /// Where the box goes, from the pet window: logical pixels from its top.
 /// `bottom` is the top of the hover pill, `top` the top of the pet.
@@ -53,12 +56,13 @@ struct Session {
     shot: Option<Shot>,
     /// Pictures arrive from a thread: only the latest one counts.
     shot_seq: u64,
-    busy: bool,
+    /// When something last came from Claude, while it answers.
+    busy: Option<Instant>,
 }
 
 static PLACE: Mutex<Option<Place>> = Mutex::new(None);
 static SESSION: Mutex<Session> =
-    Mutex::new(Session { generation: 0, chat: None, view: View::None, shot: None, shot_seq: 0, busy: false });
+    Mutex::new(Session { generation: 0, chat: None, view: View::None, shot: None, shot_seq: 0, busy: None });
 
 fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -124,8 +128,7 @@ pub fn open(app: &AppHandle, dictate: bool, at: Option<Anchor>) {
     front::remember();
     show_pet_again(app);
     let app = app.clone();
-    // Off the main thread: building a window inside a command or menu handler
-    // can deadlock on Windows.
+    // Off the main thread: starting Claude reads folders and starts a program.
     std::thread::spawn(move || {
         take_picture(&app, target);
         prepare(&app);
@@ -179,7 +182,7 @@ fn take_picture(app: &AppHandle, target: Option<capture::Target>) {
                     s.shot = Some(shot);
                 }
                 Err(e) => {
-                    eprintln!("ember: picture: {e}");
+                    log::error!("picture: {e}");
                     s.view = View::None;
                 }
             }
@@ -231,11 +234,14 @@ fn on_event(app: &AppHandle, generation: u64, e: Event) {
         if s.generation != generation {
             return;
         }
+        if s.busy.is_some() {
+            s.busy = Some(Instant::now());
+        }
         match e {
             Event::Text(t) => json!({"kind": "text", "text": t}),
             Event::Step(t) => json!({"kind": "step", "text": t}),
             Event::Done(result) => {
-                let was_busy = std::mem::take(&mut s.busy);
+                let was_busy = s.busy.take().is_some();
                 if result.is_err() {
                     // Start over next time: a sign-in or a restart may have fixed it.
                     s.chat = None;
@@ -259,6 +265,38 @@ fn on_event(app: &AppHandle, generation: u64, e: Event) {
     let _ = app.emit_to(WINDOW, "ask-event", payload);
 }
 
+/// Ends an answer that stopped coming, for example when the network is gone.
+fn watch(app: AppHandle, generation: u64) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(5));
+        let quiet = match &*lock(&SESSION) {
+            Session { generation: g, busy: Some(at), .. } if *g == generation => at.elapsed(),
+            _ => return,
+        };
+        if quiet >= SILENCE {
+            log::warn!("no answer for {} s", quiet.as_secs());
+            let e = "Claude stopped responding. Check your internet connection and ask again.";
+            return on_event(&app, generation, Event::Done(Err(e.into())));
+        }
+    });
+}
+
+/// A setting changed: Claude keeps no access it had before, and no picture
+/// stays when pictures were turned off. A question on its way is stopped too.
+pub fn settings_changed(app: &AppHandle) {
+    let was_busy = lock(&SESSION).busy.is_some();
+    reset();
+    if was_busy {
+        set_mood(app, Mood::Idle);
+        let _ = app.emit_to(
+            WINDOW,
+            "ask-event",
+            json!({"kind": "error", "text": "Stopped, because you changed a setting."}),
+        );
+    }
+    let _ = app.emit_to(WINDOW, "ask-shot", ());
+}
+
 /// An error in words that say what to do.
 fn explain(app: &AppHandle, e: &str) -> String {
     if claude::signed_out(e) {
@@ -279,7 +317,7 @@ fn reset() {
         s.shot_seq += 1;
         s.shot = None;
         s.view = View::None;
-        s.busy = false;
+        s.busy = None;
         s.chat.take()
     };
     drop(old);
@@ -303,7 +341,7 @@ fn open_window(app: &AppHandle, dictate: bool, at: Option<Anchor>) {
         None => match build(app, place, &options) {
             Ok(w) => w,
             Err(e) => {
-                eprintln!("ember: cannot open the box: {e}");
+                log::error!("cannot open the box: {e}");
                 *lock(&PLACE) = None;
                 reset();
                 return;
@@ -314,9 +352,6 @@ fn open_window(app: &AppHandle, dictate: bool, at: Option<Anchor>) {
         apply(&w, p);
     }
     let _ = w.show();
-    // Windows gives a shown top-level window a taskbar button again.
-    #[cfg(windows)]
-    let _ = w.set_skip_taskbar(true);
     // The app is an accessory app on macOS: activate it, then give the web view
     // the keyboard, so the text field gets the typing.
     let _ = w.set_focus();
@@ -396,44 +431,49 @@ pub fn ask_allow_shots() {
         .status();
 }
 
-/// Sends the question, with the picture when there is one. The picture goes
-/// once: follow-ups already have it in the conversation.
+/// Sends the question, with the picture when there is one, and says whether one
+/// went along. It goes once: follow-ups have it in the conversation.
 #[tauri::command]
-pub async fn ask_send(app: AppHandle, text: String) -> Result<(), String> {
-    let text = text.trim().to_string();
+pub async fn ask_send(app: AppHandle, text: String) -> Result<bool, String> {
+    let text = text.trim();
     if text.is_empty() {
         return Err("Type a question first.".into());
     }
-    if lock(&SESSION).busy {
-        return Err("Still answering.".into());
+    // Closed while the question was on its way: nothing may start for it.
+    if app.get_webview_window(WINDOW).is_none() {
+        return Err("The box is closed.".into());
     }
-    // One retry: a process that waited a long time may be gone by now.
-    for last in [false, true] {
+    // Twice at most: a process that waited a long time may be gone by now.
+    for _ in 0..2 {
         if let Some(e) = prepare(&app) {
             return Err(e);
         }
         let mut s = lock(&SESSION);
-        let picture = s.shot.as_ref().map(|p| p.full.clone());
-        let Some(chat) = s.chat.as_mut() else { continue };
-        match chat.ask(&text, picture.as_deref()) {
-            Ok(()) => {
-                s.busy = true;
-                s.shot = None;
-                s.view = View::None;
-                drop(s);
-                set_mood(&app, Mood::Thinking);
-                return Ok(());
-            }
-            Err(e) => {
-                s.chat = None;
-                s.generation += 1;
-                if last {
-                    return Err(format!("Cannot reach Claude: {e}"));
-                }
-            }
+        if s.busy.is_some() {
+            return Err("Still answering.".into());
         }
+        let Session { chat: Some(chat), shot, .. } = &mut *s else { continue };
+        if !chat.ask(text, shot.as_ref().map(|p| p.full.as_str())) {
+            s.chat = None;
+            s.generation += 1;
+            continue;
+        }
+        let sent = s.shot.take().is_some();
+        // A picture that is still being taken is too late for this question.
+        s.shot_seq += 1;
+        s.view = View::None;
+        s.busy = Some(Instant::now());
+        let generation = s.generation;
+        drop(s);
+        set_mood(&app, Mood::Thinking);
+        // Closed or stopped just now: the pet must not think forever.
+        if lock(&SESSION).generation != generation {
+            set_mood(&app, Mood::Idle);
+        }
+        watch(app, generation);
+        return Ok(sent);
     }
-    Err("Claude did not start. Try again.".into())
+    Err("Claude Code stops as soon as it starts. Open Terminal and run claude to see why.".into())
 }
 
 /// Stops the answer. The conversation starts over with the next question.
@@ -507,7 +547,7 @@ pub fn start_dictation(app: AppHandle, window: WebviewWindow) {
 }
 
 /// macOS: the app that had the keyboard before the box opened gets it
-/// back when the window closes. Windows does that by itself.
+/// back when the window closes.
 #[cfg(target_os = "macos")]
 mod front {
     use objc2::rc::Retained;
@@ -550,6 +590,7 @@ mod front {
     }
 }
 
+/// Only for running the app on Linux during development.
 #[cfg(not(target_os = "macos"))]
 mod front {
     pub fn remember() {}
