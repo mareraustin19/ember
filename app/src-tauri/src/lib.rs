@@ -15,6 +15,7 @@ mod geometry;
 mod menu;
 mod pets;
 mod settings;
+mod update;
 mod vault;
 
 use geometry::{Rect, BAR_SPACE};
@@ -299,6 +300,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         Some(Action::ToggleWindow) => update_settings(app, |s| s.see_window = !s.see_window),
         Some(Action::ToggleVault) => update_settings(app, |s| s.read_vault = !s.read_vault),
         Some(Action::ToggleLogin) => toggle_login(app),
+        Some(Action::Update) => update::check(app),
         Some(Action::Hide) => core(app).lock().hidden = true,
         Some(Action::Show) => core(app).lock().hidden = false,
         Some(Action::Quit) => app.exit(0),
@@ -479,10 +481,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(enabled) = app.autolaunch().is_enabled() {
         loaded.launch_at_login = enabled;
     }
-    let mut pet_roots = vec![(home.join(".ember/pets"), "ember"), (home.join(".codex/pets"), "codex")];
-    if let Ok(res) = app.path().resource_dir() {
-        pet_roots.push((res.join("pets"), "bundled"));
-    }
+    let pet_roots = vec![(home.join(".ember/pets"), "ember")];
     let size = loaded.size;
     let shortcut = loaded.shortcut.clone();
     app.manage(Shared(Arc::new(Mutex::new(Core {

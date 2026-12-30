@@ -1,8 +1,0 @@
-{
-  "id": "pip",
-  "displayName": "Pip",
-  "description": "A small coral octopus with a heart light that keeps Claude Code company.",
-  "spriteVersionNumber": 2,
-  "spritesheetPath": "spritesheet.webp",
-  "pixelArt": true
-}

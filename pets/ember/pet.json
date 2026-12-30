@@ -1,8 +1,0 @@
-{
-  "id": "ember",
-  "displayName": "Ember",
-  "description": "A small phoenix that answers questions.",
-  "spriteVersionNumber": 2,
-  "spritesheetPath": "spritesheet.webp",
-  "pixelArt": true
-}

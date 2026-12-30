@@ -31,11 +31,13 @@ arboard = { version = "3.7", default-features = false }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
+  "NSAlert",
   "NSApplication",
   "NSResponder",
   "NSRunningApplication",
   "NSWorkspace",
 ] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow"] }
 

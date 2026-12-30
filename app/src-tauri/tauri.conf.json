@@ -29,9 +29,6 @@
       "icons/128x128@2x.png",
       "icons/icon.icns"
     ],
-    "resources": {
-      "../../pets/": "pets/"
-    },
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "11.0"

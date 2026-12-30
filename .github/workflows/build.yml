@@ -19,6 +19,9 @@ jobs:
   mac:
     runs-on: macos-latest
     timeout-minutes: 45
+    env:
+      # Goes up with every build, so "Check for updates" can tell which is newer.
+      VERSION: 0.2.${{ github.run_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -58,13 +61,13 @@ jobs:
           npm install -g @anthropic-ai/claude-code
           python3 tests/fake_api.py &
           sleep 1
-          cd app/src-tauri && cargo test --locked -- --ignored
+          cd app/src-tauri && cargo test --locked claude:: -- --ignored
 
       - name: Build
         working-directory: app
         run: |
           npm ci
-          npx tauri build --target aarch64-apple-darwin --bundles app
+          npx tauri build --target aarch64-apple-darwin --bundles app --config "{\"version\":\"$VERSION\"}"
 
       - name: Check that it starts and stays up
         run: |
@@ -75,11 +78,24 @@ jobs:
           kill -0 $pid
           kill $pid
           ditto -c -k --keepParent "$app" Ember.zip
+          echo "$VERSION" > latest.txt
+
+      - name: Check that it can update itself
+        run: |
+          ditto -x -k Ember.zip /Applications
+          export EMBER_ZIP="$PWD/Ember.zip" EMBER_APP=/Applications/Ember.app
+          (cd app/src-tauri && cargo test --locked update:: -- --ignored)
+          sleep 10
+          pgrep -fl /Applications/Ember.app/Contents/MacOS/Ember
+          test "$(defaults read "$EMBER_APP/Contents/Info" CFBundleShortVersionString)" = "$VERSION"
+          pkill -f /Applications/Ember.app/Contents/MacOS/Ember
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Ember
-          path: Ember.zip
+          path: |
+            Ember.zip
+            latest.txt
           retention-days: 7
 
   publish:
@@ -101,3 +117,5 @@ jobs:
         run: |
           gh release view mac >/dev/null 2>&1 || gh release create mac --title "Ember for Mac" --notes "For Macs with an Apple chip (M1 or later)."
           gh release upload mac Ember.zip --clobber
+          # Last, so the app never hears of a version that is not there yet.
+          gh release upload mac latest.txt --clobber

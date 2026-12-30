@@ -24,7 +24,7 @@ struct Builtin {
     sheet: &'static [u8],
 }
 
-const BUILTINS: [Builtin; 8] = [
+const BUILTINS: [Builtin; 2] = [
     Builtin {
         id: "ziz",
         json: include_str!("../../../pets/ziz/pet.json"),
@@ -34,36 +34,6 @@ const BUILTINS: [Builtin; 8] = [
         id: "scraps",
         json: include_str!("../../../pets/scraps/pet.json"),
         sheet: include_bytes!("../../../pets/scraps/spritesheet.webp"),
-    },
-    Builtin {
-        id: "ember",
-        json: include_str!("../../../pets/ember/pet.json"),
-        sheet: include_bytes!("../../../pets/ember/spritesheet.webp"),
-    },
-    Builtin {
-        id: "tama",
-        json: include_str!("../../../pets/tama/pet.json"),
-        sheet: include_bytes!("../../../pets/tama/spritesheet.webp"),
-    },
-    Builtin {
-        id: "pip",
-        json: include_str!("../../../pets/pip/pet.json"),
-        sheet: include_bytes!("../../../pets/pip/spritesheet.webp"),
-    },
-    Builtin {
-        id: "puff",
-        json: include_str!("../../../pets/puff/pet.json"),
-        sheet: include_bytes!("../../../pets/puff/spritesheet.webp"),
-    },
-    Builtin {
-        id: "byte",
-        json: include_str!("../../../pets/byte/pet.json"),
-        sheet: include_bytes!("../../../pets/byte/spritesheet.webp"),
-    },
-    Builtin {
-        id: "smoky",
-        json: include_str!("../../../pets/smoky/pet.json"),
-        sheet: include_bytes!("../../../pets/smoky/spritesheet.webp"),
     },
 ];
 
@@ -80,7 +50,7 @@ pub struct PetInfo {
     /// Ember's own addition: names of rows after the standard ones, in order.
     pub extra_rows: Vec<String>,
     pub pixel_art: bool,
-    /// `ember`, `codex` or `bundled`.
+    /// `ember` (your own folder) or `bundled`.
     pub source: &'static str,
     #[serde(skip)]
     pub sheet: PathBuf,
@@ -252,8 +222,7 @@ pub fn discover(roots: &[(PathBuf, &'static str)]) -> (Vec<PetInfo>, Vec<String>
     (out, errors)
 }
 
-/// The configured pet, else the first user pet, else the first Codex pet, else `ziz`,
-/// else whatever was found.
+/// The configured pet, else the first user pet, else `ziz`, else whatever was found.
 pub fn select<'a>(pets: &'a [PetInfo], configured: &str) -> Option<&'a PetInfo> {
     let configured = configured.trim();
     if !configured.is_empty() {
@@ -261,11 +230,7 @@ pub fn select<'a>(pets: &'a [PetInfo], configured: &str) -> Option<&'a PetInfo> 
             return Some(p);
         }
     }
-    pets.iter()
-        .find(|p| p.source == "ember")
-        .or_else(|| pets.iter().find(|p| p.source == "codex"))
-        .or_else(|| pets.iter().find(|p| p.id == "ziz"))
-        .or_else(|| pets.first())
+    pets.iter().find(|p| p.source == "ember").or_else(|| pets.iter().find(|p| p.id == "ziz")).or_else(|| pets.first())
 }
 
 /// The sprite sheet as a `data:` URL for the webview.
@@ -331,7 +296,7 @@ mod tests {
         );
         std::fs::create_dir_all(v2.join("art")).unwrap();
         std::fs::write(v2.join("art/sheet.png"), fake_png(1536, 2288)).unwrap();
-        let p = load_pet(&v2, "codex").unwrap();
+        let p = load_pet(&v2, "ember").unwrap();
         assert_eq!((p.version, p.rows, p.pixel_art, p.display_name.as_str()), (2, 11, true, "two"));
 
         // Version says 2 but the image is version 1 size, and the other way round.
@@ -362,31 +327,27 @@ mod tests {
     fn discovery_order_and_selection() {
         let t = tmp("discover");
         let user = t.0.join("user");
-        let codex = t.0.join("codex");
         let bundled = t.0.join("bundled");
         make_pet(&user, "zeta", r#"{"id":"zeta"}"#, "spritesheet.png", 1536, 1872);
         make_pet(&user, "alpha", r#"{"id":"alpha"}"#, "spritesheet.png", 1536, 1872);
-        make_pet(&codex, "alpha", r#"{"id":"alpha","displayName":"Codex alpha"}"#, "spritesheet.png", 1536, 1872);
-        make_pet(&codex, "cody", r#"{"id":"cody"}"#, "spritesheet.png", 1536, 1872);
-        make_pet(&bundled, "ember", r#"{"id":"ember","spriteVersionNumber":2}"#, "spritesheet.png", 1536, 2288);
+        make_pet(&bundled, "alpha", r#"{"id":"alpha"}"#, "spritesheet.png", 1536, 1872);
+        make_pet(&bundled, "ziz", r#"{"id":"ziz","spriteVersionNumber":2}"#, "spritesheet.png", 1536, 2288);
         make_pet(&bundled, "broken", r#"{"id":"broken"}"#, "spritesheet.png", 10, 10);
-        let roots = vec![(user.clone(), "ember"), (codex.clone(), "codex"), (bundled.clone(), "bundled")];
+        let roots = vec![(user.clone(), "ember"), (bundled.clone(), "bundled")];
         let (pets, errors) = discover(&roots);
         assert_eq!(errors.len(), 1);
         let ids: Vec<&str> = pets.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["alpha", "zeta", "cody", "ember"]);
+        assert_eq!(ids, ["alpha", "zeta", "ziz"]);
         assert_eq!(pets[0].source, "ember");
 
-        assert_eq!(select(&pets, "cody").unwrap().id, "cody");
+        assert_eq!(select(&pets, "ziz").unwrap().id, "ziz");
         assert_eq!(select(&pets, "missing").unwrap().id, "alpha");
         assert_eq!(select(&pets, "").unwrap().id, "alpha");
-        let no_user: Vec<PetInfo> = pets.iter().filter(|p| p.source != "ember").cloned().collect();
-        assert_eq!(select(&no_user, "").unwrap().id, "cody");
         let only_bundled: Vec<PetInfo> = pets.iter().filter(|p| p.source == "bundled").cloned().collect();
-        assert_eq!(select(&only_bundled, "").unwrap().id, "ember");
+        assert_eq!(select(&only_bundled, "tama").unwrap().id, "ziz", "a pet that is gone");
         assert!(select(&[], "").is_none());
 
-        let url = atlas_data_url(&pets[3]).unwrap();
+        let url = atlas_data_url(&pets[2]).unwrap();
         assert!(url.starts_with("data:image/png;base64,iVBOR"));
     }
 
@@ -395,7 +356,7 @@ mod tests {
         let mut pets = Vec::new();
         add_builtin(&mut pets);
         let ids: Vec<&str> = pets.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["ziz", "scraps", "ember", "tama", "pip", "puff", "byte", "smoky"]);
+        assert_eq!(ids, ["ziz", "scraps"]);
         for p in &pets {
             assert_eq!(
                 (p.version, p.rows, p.source, p.builtin, p.pixel_art),
@@ -409,11 +370,11 @@ mod tests {
         assert_eq!(select(&pets, "").unwrap().id, "ziz", "Ziz is the default");
 
         add_builtin(&mut pets);
-        assert_eq!(pets.len(), 8, "only pets no folder had");
-        let mut with_folder_pip = vec![PetInfo { builtin: false, ..pets[4].clone() }];
-        add_builtin(&mut with_folder_pip);
-        assert_eq!(with_folder_pip.iter().filter(|p| p.id == "pip").count(), 1);
-        assert!(!with_folder_pip[0].builtin, "a folder pet wins over the built-in one");
+        assert_eq!(pets.len(), 2, "only pets no folder had");
+        let mut with_folder_ziz = vec![PetInfo { builtin: false, ..pets[0].clone() }];
+        add_builtin(&mut with_folder_ziz);
+        assert_eq!(with_folder_ziz.iter().filter(|p| p.id == "ziz").count(), 1);
+        assert!(!with_folder_ziz[0].builtin, "a folder pet wins over the built-in one");
     }
 
     #[cfg(unix)]

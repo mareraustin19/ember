@@ -15,7 +15,7 @@ Press **Control + Option + Space**, or click the pet. A box opens with a small p
 
 ## The pets
 
-Right-click and choose **Pet**. Ziz the phoenix is the default, and Scraps the Tasmanian devil has the same tricks: an entrance, listening, thinking, a cheer when the answer arrives, naps after four quiet minutes, and something to do in between. The others are simpler. With Reduce Motion on, they all keep still.
+Right-click and choose **Pet**. Ziz the phoenix is the default, and Scraps the Tasmanian devil has the same tricks: an entrance, listening, thinking, a cheer when the answer arrives, naps after four quiet minutes, and something to do in between. With Reduce Motion on, both keep still.
 
 ## Install
 
@@ -24,11 +24,11 @@ Right-click and choose **Pet**. Ziz the phoenix is the default, and Scraps the T
 3. Open Ember. macOS blocks it the first time, because the app has no paid Apple certificate. Go to System Settings > Privacy & Security and choose **Open Anyway**.
 4. Ask something, choose **Allow** in the box, turn on Ember under Screen Recording, and reopen Ember.
 
-macOS may ask for Screen Recording again after you install a new version.
+To update, right-click the pet and choose **Check for updates**. Ember downloads the newest version from this repository, checks it, swaps it in and restarts. macOS may ask for Screen Recording again after an update. If it says Ember is on but the picture is missing, remove Ember from that list with the minus button and allow it again.
 
 ## Settings
 
-Right-click the pet: turn the window picture or your notes off, change the pet or its size, start it at login, or quit. To change the shortcut, edit `shortcut` in `~/Library/Application Support/com.mareraustin19.ember/settings.json` and reopen Ember.
+Right-click the pet: turn the window picture or your notes off, change the pet or its size, start it at login, check for updates, or quit. To change the shortcut, edit `shortcut` in `~/Library/Application Support/com.mareraustin19.ember/settings.json` and reopen Ember.
 
 If something goes wrong, look in `~/Library/Logs/com.mareraustin19.ember`. Errors go there, never your questions or answers.
 
@@ -41,7 +41,8 @@ If something goes wrong, look in `~/Library/Logs/com.mareraustin19.ember`. Error
 | `app/src-tauri/src/claude.rs` | Talks to Claude Code, and the limits on what it may do |
 | `app/src-tauri/src/capture.rs` | The picture of the window |
 | `app/src-tauri/src/ask.rs` | Ties the box, the picture and Claude together |
-| `tools/make_ziz.py`, `make_scraps.py`, `make_ember.py` | Draw the pets, and the app and menu bar icons |
+| `app/src-tauri/src/update.rs` | Downloads and installs a new version when you ask |
+| `tools/make_ziz.py`, `make_scraps.py`, `make_tray.py` | Draw the pets, and the app and menu bar icons |
 | `tools/pixels.py` | The pixel-art kit they share |
 
 A pet is a folder with `pet.json` and a sprite sheet in the Codex pet format. `extraRows` names rows after the standard eleven: `rise`, `sleep`, `preen`, `special` and `deliver`. Your own pets go in `~/.ember/pets`.
@@ -52,4 +53,4 @@ Build it on a Mac with Rust and Node: `cd app && npm ci && npx tauri build --bun
 
 ## Credits
 
-Built on [Deskchap](https://github.com/lukamaga/deskchap) by Lukash Magalinski, under the [MIT License](LICENSE). The pets Tama, Pip, Puff, Byte and Smoky are his too, under CC BY 4.0 (see each folder in `pets/`). Ziz, Scraps and Ember are new.
+Built on [Deskchap](https://github.com/lukamaga/deskchap) by Lukash Magalinski, under the [MIT License](LICENSE). Ziz and Scraps are new.

@@ -32,6 +32,7 @@ pub enum Action {
     ToggleWindow,
     ToggleVault,
     ToggleLogin,
+    Update,
     Hide,
     Show,
     Quit,
@@ -44,6 +45,7 @@ pub fn parse_id(id: &str) -> Option<Action> {
         "see-window" => Action::ToggleWindow,
         "read-vault" => Action::ToggleVault,
         "login" => Action::ToggleLogin,
+        "update" => Action::Update,
         "hide" => Action::Hide,
         "show" => Action::Show,
         "quit" => Action::Quit,
@@ -90,6 +92,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, m: &MenuModel) -> tauri::Result<Men
     let login = check("login", "Launch at login", true, m.launch_at_login)?;
     let hide = if m.hidden { ("show", "Show pet") } else { ("hide", "Hide pet") };
     let hide = MenuItem::with_id(app, hide.0, hide.1, true, none)?;
+    let update = MenuItem::with_id(app, "update", "Check for updates", true, none)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Ember", true, none)?;
     let sep = || PredefinedMenuItem::separator(app);
     let (s1, s2, s3) = (sep()?, sep()?, sep()?);
@@ -98,7 +101,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, m: &MenuModel) -> tauri::Result<Men
     if m.shortcut.is_none() {
         items.push(&taken);
     }
-    items.extend([&s1 as &dyn IsMenuItem<R>, &window, &vault, &s2, &pets, &sizes, &login, &s3, &hide, &quit]);
+    items.extend([&s1 as &dyn IsMenuItem<R>, &window, &vault, &s2, &pets, &sizes, &login, &update, &s3, &hide, &quit]);
     Menu::with_items(app, &items)
 }
 
