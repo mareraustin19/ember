@@ -489,8 +489,31 @@ pub fn ask_copy(text: String) -> Result<(), String> {
     arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|e| format!("Cannot copy: {e}"))
 }
 
-/// The Claude app keeps about this many characters of a link's text.
-const MAX_HANDOFF: usize = 14_000;
+/// An app that can take over: its link for a new message, and how many
+/// characters of text that link takes.
+struct Handoff {
+    link: &'static str,
+    max: usize,
+    missing: &'static str,
+}
+
+/// Both links only fill in the message. Grok Bot gives it to the primary bot.
+/// https://docs.grok.com/grok-bot/deep-links
+fn handoff_to(name: &str) -> Option<Handoff> {
+    Some(match name {
+        "claude" => Handoff {
+            link: "claude://claude.ai/new?q=",
+            max: 14_000,
+            missing: "Cannot open the Claude app. Is it installed?",
+        },
+        "ziz" => Handoff {
+            link: "grokbot://app/v1/prompt?text=",
+            max: 1_000,
+            missing: "Cannot open Grok Bot. Is it installed?",
+        },
+        _ => return None,
+    })
+}
 
 /// Percent-encodes everything except the unreserved characters of RFC 3986.
 fn url_encode(text: &str) -> String {
@@ -504,22 +527,24 @@ fn url_encode(text: &str) -> String {
     })
 }
 
-fn handoff_url(text: &str) -> String {
-    let kept: String = text.chars().take(MAX_HANDOFF).collect();
-    format!("claude://claude.ai/new?q={}", url_encode(&kept))
+fn handoff_url(to: &Handoff, text: &str) -> String {
+    let kept: String = text.chars().take(to.max).collect();
+    format!("{}{}", to.link, url_encode(&kept))
 }
 
-/// Opens a new chat in the Claude app with `text` filled in. Nothing is sent
-/// until you press Enter there.
+/// Opens `to` ("claude" or "ziz") with `text` in its message box. Nothing is
+/// sent until you press Enter there.
 #[tauri::command]
-pub async fn ask_hand_off(text: String) -> Result<(), String> {
+pub async fn ask_hand_off(app: AppHandle, to: String, text: String) -> Result<(), String> {
+    let to = handoff_to(&to).ok_or("Unknown app")?;
     let program = if cfg!(target_os = "macos") { "/usr/bin/open" } else { "xdg-open" };
-    let opened = std::process::Command::new(program).arg(handoff_url(&text)).status();
+    let opened = std::process::Command::new(program).arg(handoff_url(&to, &text)).status();
     if !opened.is_ok_and(|s| s.success()) {
-        return Err("Cannot open the Claude app. Is it installed?".into());
+        return Err(to.missing.into());
     }
-    // The Claude app takes the keyboard; do not give it back to the app before.
+    // The other app takes the keyboard; do not give it back to the app before.
     front::forget();
+    let _ = app.emit_to(PET_WINDOW, "handed-off", ());
     Ok(())
 }
 
@@ -604,7 +629,11 @@ mod tests {
 
     #[test]
     fn handoff_links() {
-        assert_eq!(handoff_url("Save \u{e9} & go"), "claude://claude.ai/new?q=Save%20%C3%A9%20%26%20go");
-        assert_eq!(handoff_url(&"a".repeat(20_000)).len(), "claude://claude.ai/new?q=".len() + MAX_HANDOFF);
+        let claude = handoff_to("claude").unwrap();
+        assert_eq!(handoff_url(&claude, "Save \u{e9} & go"), "claude://claude.ai/new?q=Save%20%C3%A9%20%26%20go");
+        let ziz = handoff_to("ziz").unwrap();
+        assert_eq!(handoff_url(&ziz, "Text Sam?"), "grokbot://app/v1/prompt?text=Text%20Sam%3F");
+        assert_eq!(handoff_url(&ziz, &"a".repeat(5_000)).len(), ziz.link.len() + 1_000);
+        assert!(handoff_to("other").is_none());
     }
 }

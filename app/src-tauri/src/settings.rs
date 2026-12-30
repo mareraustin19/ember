@@ -5,7 +5,9 @@ use std::path::Path;
 
 pub const MIN_SIZE: u32 = 48;
 pub const MAX_SIZE: u32 = 320;
-pub const DEFAULT_SIZE: u32 = 120;
+pub const DEFAULT_SIZE: u32 = 144;
+/// The default before Ziz, whose finer pixels look uneven at that size.
+const OLD_DEFAULT_SIZE: u32 = 120;
 /// Control+Option+Space on a Mac. Change it in settings.json.
 const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+Space";
 
@@ -48,6 +50,9 @@ impl Default for Settings {
 impl Settings {
     /// Repairs values that a hand-edited file could break.
     fn sanitize(mut self) -> Settings {
+        if self.size == OLD_DEFAULT_SIZE {
+            self.size = DEFAULT_SIZE;
+        }
         self.size = self.size.clamp(MIN_SIZE, MAX_SIZE);
         if self.shortcut.trim().is_empty() {
             self.shortcut = DEFAULT_SHORTCUT.into();
@@ -88,6 +93,8 @@ mod tests {
         assert_eq!(load(&path), s);
         std::fs::write(&path, r#"{"size": 5000, "shortcut": " "}"#).unwrap();
         assert_eq!(load(&path), Settings { size: MAX_SIZE, ..Default::default() });
+        std::fs::write(&path, r#"{"size": 120}"#).unwrap();
+        assert_eq!(load(&path).size, DEFAULT_SIZE);
         std::fs::write(&path, "{broken").unwrap();
         assert_eq!(load(&path), Settings::default());
         std::fs::remove_dir_all(&dir).unwrap();

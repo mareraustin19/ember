@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Draw Ember, a small phoenix, and the app icons. Needs only Pillow.
+"""Draw Ember, a small phoenix, and the menu bar icon. Needs only Pillow.
 
     python3 tools/make_ember.py
 
 Writes pets/ember/spritesheet.webp (8 x 11 cells of 192 x 208, version 2 of the
-Codex pet format) and the files in app/src-tauri/icons. Every frame is drawn on
+Codex pet format) and tray-template.png. Every frame is drawn on
 a 48 x 52 grid and scaled by 4, so the pixels stay sharp.
 """
-import io, math, struct
+import math
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 W, H, S = 48, 52, 4
@@ -215,28 +215,6 @@ def picture(g, scale=S):
     return im.resize((W * scale, H * scale), Image.NEAREST)
 
 
-def icon(size):
-    big = Image.new("RGBA", (1024, 1024))
-    d = ImageDraw.Draw(big)
-    d.rounded_rectangle((100, 100, 924, 924), 184, fill="#2a1712")
-    bird = picture(frame(eyes="open", fire=1), 18)
-    box = bird.getbbox()
-    bird = bird.crop(box)
-    big.alpha_composite(bird, ((1024 - bird.width) // 2, 512 - bird.height // 2 + 4))
-    return big.resize((size, size), Image.LANCZOS)
-
-
-def icns(path):
-    """Apple's icon container: a type code, a length and a PNG for each size."""
-    parts = b""
-    for code, size in ((b"icp4", 16), (b"icp5", 32), (b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic10", 1024),
-                       (b"ic11", 32), (b"ic12", 64), (b"ic13", 256), (b"ic14", 512)):
-        buf = io.BytesIO()
-        icon(size).save(buf, "PNG")
-        parts += code + struct.pack(">I", len(buf.getvalue()) + 8) + buf.getvalue()
-    path.write_bytes(b"icns" + struct.pack(">I", len(parts) + 8) + parts)
-
-
 def tray():
     """The menu bar shape: a flame, black on transparent, 22 points at 2x."""
     g = Grid()
@@ -261,9 +239,6 @@ def main():
     pet.mkdir(parents=True, exist_ok=True)
     sheet.save(pet / "spritesheet.webp", lossless=True, exact=False)
     icons = ROOT / "app/src-tauri/icons"
-    for name, size in {"icon.png": 512, "32x32.png": 32, "64x64.png": 64, "128x128.png": 128, "128x128@2x.png": 256}.items():
-        icon(size).save(icons / name)
-    icns(icons / "icon.icns")
     tray().save(icons / "tray-template.png")
 
 

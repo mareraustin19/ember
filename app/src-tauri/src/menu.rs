@@ -3,7 +3,8 @@
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Runtime};
 
-const SIZES: [(u32, &str); 5] = [(64, "Tiny"), (96, "Small"), (120, "Medium"), (176, "Large"), (240, "Huge")];
+/// Multiples of 48, where every pixel of the pets is the same size.
+const SIZES: [(u32, &str); 4] = [(96, "Small"), (144, "Medium"), (192, "Large"), (240, "Huge")];
 
 /// Everything the menu shows.
 pub struct MenuModel {

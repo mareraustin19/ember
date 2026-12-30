@@ -12,10 +12,14 @@ const ROW = {
   idle: 0,
   "running-right": 1,
   "running-left": 2,
+  waving: 3,
+  jumping: 4,
   failed: 5,
+  waiting: 6,
   running: 7,
   review: 8,
 };
+const FIRST_EXTRA_ROW = 11; // `extraRows` in pet.json: rise, sleep, preen, special, deliver
 
 /** `n` frames of `ms`, the last one `last` ms. */
 function each(n, ms, last) {
@@ -28,10 +32,23 @@ const DURATIONS = {
   idle: [280, 110, 110, 140, 140, 320],
   "running-right": each(8, 120, 220),
   "running-left": each(8, 120, 220),
+  waving: each(4, 180, 320),
+  jumping: each(5, 130, 260),
   failed: each(8, 140, 240),
+  waiting: each(6, 190, 260),
   running: each(6, 120, 220),
   review: each(6, 150, 280),
+  rise: each(8, 130, 260),
+  sleep: each(8, 420, 420),
+  preen: each(8, 200, 300),
+  special: each(8, 140, 260),
+  deliver: each(8, 100, 500),
 };
+
+// What the pet does by itself now and then, if it has the rows for it.
+const PASTIMES = ["preen", "special", "waving", "jumping"];
+const PASTIME_MS = [25000, 70000]; // the shortest and longest wait between two
+const SLEEP_AFTER_MS = 4 * 60 * 1000; // without the cursor near it or a question
 
 // Ember's own addition to the format: a pet that draws cells 6 and 7 of the
 // running row types for 4 loops, then glances at its work (cell 6) and stops to
@@ -44,7 +61,7 @@ const RUNNING_PAUSE = [
 
 // Base states from Rust and how many loops they play before the pet goes idle.
 const BASE_LOOPS = {
-  idle: Infinity,
+  idle: Infinity, // Claude is not doing anything: the pet rests
   running: Infinity,
   failed: 3,
   review: 3,
@@ -68,6 +85,8 @@ const state = {
   token: 0,
   baseDone: false, // failed/review finished their loops
   drag: null,
+  acts: [], // one-time animations that wait their turn, the first one plays
+  asleep: false,
   look: null,
   lookTimer: 0,
   composing: false, // the question box is open
@@ -90,6 +109,13 @@ function draw(row, col) {
 
 // ---- Animation -----------------------------------------------------------
 
+/** The row of an animation, or undefined when this pet does not have it. */
+function rowOf(name) {
+  if (name in ROW) return ROW[name];
+  const extra = view.pet?.extraRows.indexOf(name) ?? -1;
+  return extra < 0 ? undefined : FIRST_EXTRA_ROW + extra;
+}
+
 /** One loop of a row: [column, ms] for each cell it shows. */
 function cells(name) {
   const loop = DURATIONS[name].map((ms, col) => [col, ms]);
@@ -100,7 +126,7 @@ function cells(name) {
 function play(name, kind, loops) {
   clearTimeout(anim.timer);
   Object.assign(anim, { name, kind, cells: cells(name), frame: 0, loops });
-  draw(ROW[name], 0);
+  draw(rowOf(name), 0);
   schedule();
 }
 
@@ -127,7 +153,7 @@ function step() {
       return;
     }
   }
-  draw(ROW[anim.name], anim.cells[anim.frame][0]);
+  draw(rowOf(anim.name), anim.cells[anim.frame][0]);
   schedule();
 }
 
@@ -142,21 +168,66 @@ function onVisibility() {
 
 function finished() {
   if (anim.kind === "base") state.baseDone = true;
+  if (anim.kind === "act") state.acts.shift();
   anim.name = null;
   update();
 }
 
-/** What should play now: drag, then the base state. */
+/** What should play now: drag, then Claude's state, then one-time acts, then resting. */
 function target() {
   if (state.drag && !reduced()) return { name: state.drag, kind: "drag", loops: Infinity };
-  if (state.baseDone) return { name: "idle", kind: "base", loops: Infinity };
-  return { name: state.base, kind: "base", loops: BASE_LOOPS[state.base] };
+  if (state.base !== "idle" && !state.baseDone) return { name: state.base, kind: "base", loops: BASE_LOOPS[state.base] };
+  if (state.acts.length) return { name: state.acts[0], kind: "act", loops: 1 };
+  if (state.composing) return { name: "waiting", kind: "rest", loops: Infinity };
+  if (state.asleep) return { name: "sleep", kind: "rest", loops: Infinity };
+  return { name: "idle", kind: "rest", loops: Infinity };
+}
+
+/** Plays one-time animations in a row, those this pet has. */
+function act(...names) {
+  if (reduced() || paused()) return;
+  state.acts = names.filter((n) => rowOf(n) !== undefined);
+  if (anim.kind === "act") anim.name = null;
+  update();
+}
+
+let pastimeTimer = 0;
+let sleepTimer = 0;
+
+function planPastime() {
+  clearTimeout(pastimeTimer);
+  const [min, max] = PASTIME_MS;
+  pastimeTimer = setTimeout(
+    () => {
+      const t = target();
+      if (t.name === "idle" && state.look === null) {
+        const can = PASTIMES.filter((n) => rowOf(n) !== undefined);
+        act(can[Math.floor(Math.random() * can.length)]);
+      }
+      planPastime();
+    },
+    min + Math.random() * (max - min),
+  );
+}
+
+/** Something happened near the pet: it wakes up, and sleep is a while away again. */
+function stir() {
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(() => {
+    state.asleep = rowOf("sleep") !== undefined;
+    update();
+  }, SLEEP_AFTER_MS);
+  if (state.asleep) {
+    state.asleep = false;
+    act("jumping");
+    update();
+  }
 }
 
 function update() {
   if (!view.pet) return;
   const t = target();
-  if (t.name === "idle" && t.kind === "base" && state.look !== null && view.pet.version === 2) {
+  if (t.name === "idle" && state.look !== null && view.pet.version === 2) {
     clearTimeout(anim.timer);
     Object.assign(anim, { name: "look", kind: "look" });
     draw(9 + Math.floor(state.look / 8), state.look % 8);
@@ -176,6 +247,7 @@ function restart() {
 function applyState(p) {
   const base = p.state in BASE_LOOPS ? p.state : "idle";
   const changed = base !== state.base || p.token !== state.token;
+  if (base !== "idle") stir();
   state.base = base;
   state.token = p.token;
   if (changed) {
@@ -234,21 +306,20 @@ function atlasPixels(img) {
 }
 
 /**
- * Union of the opaque pixels of all cells, in cell coordinates. Used so clicks on
- * the transparent margin of a cell go through to the app underneath.
+ * The opaque pixels of the idle row, in cell coordinates: the pet at rest, without
+ * open wings or sparks. Clicks around it go through to the app underneath.
  */
-function opaqueBox({ data, width, height }) {
+function opaqueBox({ data, width }) {
   let minX = CELL_W, minY = CELL_H, maxX = -1, maxY = -1;
-  for (let y = 0; y < height; y++) {
-    const cy = y % CELL_H;
+  for (let y = 0; y < CELL_H; y++) {
     const rowStart = y * width * 4;
     for (let x = 0; x < width; x++) {
       if (data[rowStart + x * 4 + 3] > 24) {
         const cx = x % CELL_W;
         if (cx < minX) minX = cx;
         if (cx > maxX) maxX = cx;
-        if (cy < minY) minY = cy;
-        if (cy > maxY) maxY = cy;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
       }
     }
   }
@@ -275,6 +346,7 @@ async function loadPet() {
   const img = new Image();
   img.src = info.atlas;
   await img.decode().catch(() => {});
+  const entrance = view.pet?.id !== info.pet.id;
   view.pet = info.pet;
   view.size = info.size;
   const pixels = atlasPixels(img);
@@ -291,11 +363,13 @@ async function loadPet() {
   petEl.setAttribute("aria-label", info.pet.displayName);
   restart();
   layout();
+  if (entrance) act("rise");
 }
 
 // ---- Look directions (version 2 pets) ------------------------------------
 
 function onCursor({ x, y }) {
+  stir();
   if (!view.pet || view.pet.version !== 2) return;
   const dx = x - window.innerWidth / 2;
   const dy = y - (window.innerHeight - view.barSpace - petHeight() / 2);
@@ -408,6 +482,7 @@ function hideBar() {
  * not focused.
  */
 function onHover(p) {
+  if (p) stir();
   const overBar = !!p && !barEl.hidden && within(p, barPlace().rect);
   if (p && !state.drag && !state.composing && (overBar || within(p, petRect()))) showBar();
   else leaveBar();
@@ -497,7 +572,11 @@ async function init() {
   await listen("compose", (e) => {
     state.composing = !!e.payload;
     if (state.composing) hideBar();
+    stir();
+    update();
   });
+  // Off with the letter, then back.
+  await listen("handed-off", () => act("deliver", "rise"));
   await listen("drag-end", () => {
     // The system drag takes the mouse, so the webview often never sees pointerup.
     press = null;
@@ -524,6 +603,8 @@ async function init() {
   state.hidden = s.visible === false;
   applyState(s.pet);
   onVisibility();
+  stir();
+  planPastime();
 }
 
 init();

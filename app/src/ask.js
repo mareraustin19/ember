@@ -15,7 +15,8 @@ const logEl = $("log");
 const footEl = $("foot");
 const noteEl = $("note");
 const copyEl = $("copy");
-const handEl = $("hand");
+const handEls = { ziz: $("ziz"), claude: $("claude") };
+const HANDOFF = { ziz: handoffToZiz, claude: handoffToClaude }; // format.js
 
 const MAX_TEXT_PX = 88; // 4 lines, then it scrolls
 const DICTATE_DELAY_MS = 120; // lets a window that just opened take the keyboard first
@@ -43,8 +44,15 @@ function changed() {
   sendEl.title = busy ? "Stop" : "Ask";
   sendEl.setAttribute("aria-label", sendEl.title);
   sendEl.disabled = !busy && (sending || !textEl.value.trim());
-  copyEl.hidden = handEl.hidden = !turns.length;
-  copyEl.disabled = handEl.disabled = busy;
+  copyEl.hidden = !turns.length;
+  copyEl.disabled = busy;
+  // You can hand something over without asking about it first.
+  const something = turns.length > 0 || !!textEl.value.trim();
+  for (const el of Object.values(handEls)) {
+    el.hidden = !something;
+    el.disabled = busy;
+  }
+  footEl.hidden = !(something || busy || noteEl.textContent || !logEl.hidden);
 }
 
 // ---- The window you were in ---------------------------------------------------
@@ -175,7 +183,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") close();
   if (e.key === "Enter" && !e.shiftKey && e.target === textEl) {
     e.preventDefault();
-    if (!live) send();
+    if (e.metaKey || e.ctrlKey) handOff("ziz");
+    else if (!live) send();
   }
 });
 
@@ -199,14 +208,18 @@ copyEl.addEventListener("click", async () => {
     note(String(e));
   }
 });
-handEl.addEventListener("click", async () => {
+async function handOff(to) {
+  const text = HANDOFF[to](textEl.value.trim(), turns);
+  if (live || !text) return;
   try {
-    await invoke("ask_hand_off", { text: handoff(textEl.value.trim(), turns) });
+    await invoke("ask_hand_off", { to, text });
     close();
   } catch (e) {
     note(String(e));
   }
-});
+}
+
+for (const [to, el] of Object.entries(handEls)) el.addEventListener("click", () => handOff(to));
 
 // Clicked somewhere else before asking anything: go away. An answer stays.
 window.addEventListener("blur", () => {

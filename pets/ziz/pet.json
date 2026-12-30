@@ -1,0 +1,15 @@
+{
+  "id": "ziz",
+  "displayName": "Ziz",
+  "description": "A phoenix with a scowl and a short fuse.",
+  "spriteVersionNumber": 2,
+  "spritesheetPath": "spritesheet.webp",
+  "pixelArt": true,
+  "extraRows": [
+    "rise",
+    "sleep",
+    "preen",
+    "special",
+    "deliver"
+  ]
+}

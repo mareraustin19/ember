@@ -1,6 +1,6 @@
 # Ember
 
-A small phoenix that sits on your Mac's screen and answers questions about whatever you are looking at.
+A small animated pet that sits on your Mac's screen and answers questions about whatever you are looking at.
 
 Press **Control + Option + Space**, or click the pet. A box opens with a small picture of the window you were in. Type or dictate a question and press Enter; the answer appears next to the pet. Ask follow-ups for as long as the box is open. **Esc** closes it.
 
@@ -10,7 +10,12 @@ Press **Control + Option + Space**, or click the pet. A box opens with a small p
 - It cannot change, send or delete anything. It cannot read files outside the vault, or hidden files inside it, where Obsidian plugins keep their keys. Every build tests these limits against the real Claude Code.
 - One risk remains: it can both read your notes and search the web, so a web page with hidden instructions could try to get words from your notes into a search. Turn **Read my notes** off if that matters for what you keep there.
 - The picture of your window goes to Claude only when you press Enter. The x next to it leaves it out. The files are deleted from your Mac straight away.
-- **Hand to Claude** opens a new chat in the Claude app with the conversation filled in, for anything that needs doing. Nothing is sent until you press Enter there.
+- For anything that needs doing, type it and choose **Hand to Ziz** (or press Command + Return) or **Hand to Claude**. That opens Grok Bot or the Claude app with your request and the last answer filled in. Nothing is sent until you send it there.
+- A message for Ziz goes to your primary bot in Grok Bot, and holds 1,000 characters. A longer answer is cut short; your request never is.
+
+## The pets
+
+Right-click and choose **Pet**. Ziz the phoenix is the default, and Scraps the Tasmanian devil has the same tricks: an entrance, listening, thinking, a cheer when the answer arrives, naps after four quiet minutes, and something to do in between. The others are simpler. With Reduce Motion on, they all keep still.
 
 ## Install
 
@@ -36,7 +41,10 @@ If something goes wrong, look in `~/Library/Logs/com.mareraustin19.ember`. Error
 | `app/src-tauri/src/claude.rs` | Talks to Claude Code, and the limits on what it may do |
 | `app/src-tauri/src/capture.rs` | The picture of the window |
 | `app/src-tauri/src/ask.rs` | Ties the box, the picture and Claude together |
-| `tools/make_ember.py` | Draws the phoenix and the icons |
+| `tools/make_ziz.py`, `make_scraps.py`, `make_ember.py` | Draw the pets, and the app and menu bar icons |
+| `tools/pixels.py` | The pixel-art kit they share |
+
+A pet is a folder with `pet.json` and a sprite sheet in the Codex pet format. `extraRows` names rows after the standard eleven: `rise`, `sleep`, `preen`, `special` and `deliver`. Your own pets go in `~/.ember/pets`.
 
 Tests: `node --test tests/*.mjs` and `cargo test` in `app/src-tauri`. For the privacy limits, start `tests/fake_api.py` and run the last test step in `.github/workflows/build.yml`.
 
@@ -44,4 +52,4 @@ Build it on a Mac with Rust and Node: `cd app && npm ci && npx tauri build --bun
 
 ## Credits
 
-Built on [Deskchap](https://github.com/lukamaga/deskchap) by Lukash Magalinski, under the [MIT License](LICENSE). The pets Tama, Pip, Puff, Byte and Smoky are his too, under CC BY 4.0 (see each folder in `pets/`). Ember is new.
+Built on [Deskchap](https://github.com/lukamaga/deskchap) by Lukash Magalinski, under the [MIT License](LICENSE). The pets Tama, Pip, Puff, Byte and Smoky are his too, under CC BY 4.0 (see each folder in `pets/`). Ziz, Scraps and Ember are new.

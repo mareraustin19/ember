@@ -203,7 +203,7 @@ svg {
 }
 
 #shot-allow,
-#hand {
+.hand {
   color: var(--accent);
 }
 

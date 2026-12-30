@@ -1,0 +1,15 @@
+{
+  "id": "scraps",
+  "displayName": "Scraps",
+  "description": "A Tasmanian devil with a very big yawn.",
+  "spriteVersionNumber": 2,
+  "spritesheetPath": "spritesheet.webp",
+  "pixelArt": true,
+  "extraRows": [
+    "rise",
+    "sleep",
+    "preen",
+    "special",
+    "deliver"
+  ]
+}

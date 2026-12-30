@@ -11,19 +11,30 @@ pub const CELL_H: u32 = 208;
 pub const COLUMNS: u32 = 8;
 /// Sprite sheets bigger than this are refused, so a bad file cannot eat memory.
 const MAX_SHEET_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_EXTRA_ROWS: usize = 16;
 const MAX_PET_JSON_BYTES: u64 = 64 * 1024;
 /// Enough of a PNG or WebP file for `imagesize` to read the image size.
 const SHEET_HEAD_BYTES: u64 = 4096;
 
 /// The pets that ship with Ember, built into the binary. Each is used when no
-/// folder has a pet with its id. Ember, the first one, is the default.
+/// folder has a pet with its id. Ziz, the first one, is the default.
 struct Builtin {
     id: &'static str,
     json: &'static str,
     sheet: &'static [u8],
 }
 
-const BUILTINS: [Builtin; 6] = [
+const BUILTINS: [Builtin; 8] = [
+    Builtin {
+        id: "ziz",
+        json: include_str!("../../../pets/ziz/pet.json"),
+        sheet: include_bytes!("../../../pets/ziz/spritesheet.webp"),
+    },
+    Builtin {
+        id: "scraps",
+        json: include_str!("../../../pets/scraps/pet.json"),
+        sheet: include_bytes!("../../../pets/scraps/spritesheet.webp"),
+    },
     Builtin {
         id: "ember",
         json: include_str!("../../../pets/ember/pet.json"),
@@ -64,8 +75,10 @@ pub struct PetInfo {
     pub description: String,
     /// 1 or 2.
     pub version: u32,
-    /// 9 for version 1, 11 for version 2.
+    /// 9 for version 1, 11 for version 2, and one for each of `extra_rows`.
     pub rows: u32,
+    /// Ember's own addition: names of rows after the standard ones, in order.
+    pub extra_rows: Vec<String>,
     pub pixel_art: bool,
     /// `ember`, `codex` or `bundled`.
     pub source: &'static str,
@@ -170,8 +183,16 @@ fn pet_info(
         Some(n) => n.as_u64().map(|n| n as u32).ok_or("spriteVersionNumber is not a number")?,
     };
     let rows = rows_for_version(version).ok_or_else(|| format!("unknown spriteVersionNumber {version}"))?;
+    let extra_rows: Vec<String> = match v.get("extraRows") {
+        None => Vec::new(),
+        Some(x) => serde_json::from_value(x.clone()).map_err(|_| "extraRows is not a list of names")?,
+    };
+    if extra_rows.len() > MAX_EXTRA_ROWS {
+        return Err(format!("more than {MAX_EXTRA_ROWS} extraRows"));
+    }
+    let rows = rows + extra_rows.len() as u32;
     if w != CELL_W * COLUMNS || h != CELL_H * rows {
-        return Err(format!("sprite sheet is {w}x{h}, version {version} needs {}x{}", CELL_W * COLUMNS, CELL_H * rows));
+        return Err(format!("sprite sheet is {w}x{h}, this pet needs {}x{}", CELL_W * COLUMNS, CELL_H * rows));
     }
     let text_field = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
     let display_name = Some(text_field("displayName")).filter(|s| !s.is_empty()).unwrap_or_else(|| id.clone());
@@ -181,6 +202,7 @@ fn pet_info(
         description: text_field("description"),
         version,
         rows,
+        extra_rows,
         pixel_art: v.get("pixelArt").and_then(Value::as_bool).unwrap_or(false),
         source,
         sheet,
@@ -230,7 +252,7 @@ pub fn discover(roots: &[(PathBuf, &'static str)]) -> (Vec<PetInfo>, Vec<String>
     (out, errors)
 }
 
-/// The configured pet, else the first user pet, else the first Codex pet, else `ember`,
+/// The configured pet, else the first user pet, else the first Codex pet, else `ziz`,
 /// else whatever was found.
 pub fn select<'a>(pets: &'a [PetInfo], configured: &str) -> Option<&'a PetInfo> {
     let configured = configured.trim();
@@ -242,7 +264,7 @@ pub fn select<'a>(pets: &'a [PetInfo], configured: &str) -> Option<&'a PetInfo> 
     pets.iter()
         .find(|p| p.source == "ember")
         .or_else(|| pets.iter().find(|p| p.source == "codex"))
-        .or_else(|| pets.iter().find(|p| p.id == "ember"))
+        .or_else(|| pets.iter().find(|p| p.id == "ziz"))
         .or_else(|| pets.first())
 }
 
@@ -325,6 +347,12 @@ mod tests {
         assert!(load_pet(&bad, "ember").is_err());
         let bad = make_pet(&t.0, "bad6", "[]", "spritesheet.png", 1536, 1872);
         assert!(load_pet(&bad, "ember").is_err());
+        let bad = make_pet(&t.0, "bad7", r#"{"extraRows":"sleep"}"#, "spritesheet.png", 1536, 1872);
+        assert!(load_pet(&bad, "ember").is_err());
+        let bad = make_pet(&t.0, "bad8", r#"{"extraRows":["sleep"]}"#, "spritesheet.png", 1536, 1872);
+        assert!(load_pet(&bad, "ember").is_err(), "the sheet has no room for the extra row");
+        let extra = make_pet(&t.0, "extra", r#"{"extraRows":["sleep"]}"#, "spritesheet.png", 1536, 2080);
+        assert_eq!(load_pet(&extra, "ember").unwrap().rows, 10);
         // Folder name is the id when pet.json has none.
         let p = load_pet(&make_pet(&t.0, "noid", "{}", "spritesheet.png", 1536, 1872), "bundled").unwrap();
         assert_eq!(p.id, "noid");
@@ -367,21 +395,22 @@ mod tests {
         let mut pets = Vec::new();
         add_builtin(&mut pets);
         let ids: Vec<&str> = pets.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["ember", "tama", "pip", "puff", "byte", "smoky"]);
+        assert_eq!(ids, ["ziz", "scraps", "ember", "tama", "pip", "puff", "byte", "smoky"]);
         for p in &pets {
             assert_eq!(
                 (p.version, p.rows, p.source, p.builtin, p.pixel_art),
-                (2, 11, "bundled", true, true),
+                (2, 11 + p.extra_rows.len() as u32, "bundled", true, true),
                 "{}",
                 p.id
             );
             assert!(atlas_data_url(p).unwrap().starts_with("data:image/webp;base64,UklGR"), "{}", p.id);
         }
-        assert_eq!(select(&pets, "").unwrap().id, "ember", "Ember is the default");
+        assert_eq!(pets[0].extra_rows, ["rise", "sleep", "preen", "special", "deliver"]);
+        assert_eq!(select(&pets, "").unwrap().id, "ziz", "Ziz is the default");
 
         add_builtin(&mut pets);
-        assert_eq!(pets.len(), 6, "only pets no folder had");
-        let mut with_folder_pip = vec![PetInfo { builtin: false, ..pets[2].clone() }];
+        assert_eq!(pets.len(), 8, "only pets no folder had");
+        let mut with_folder_pip = vec![PetInfo { builtin: false, ..pets[4].clone() }];
         add_builtin(&mut with_folder_pip);
         assert_eq!(with_folder_pip.iter().filter(|p| p.id == "pip").count(), 1);
         assert!(!with_folder_pip[0].builtin, "a folder pet wins over the built-in one");
