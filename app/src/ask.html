@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ask Ember</title>
+    <link rel="stylesheet" href="ask.css" />
+    <script src="format.js" defer></script>
+    <script src="ask.js" defer></script>
+  </head>
+  <body>
+    <form id="panel" autocomplete="off">
+      <div class="ask">
+        <div id="shot" hidden>
+          <img id="thumb" alt="" hidden />
+          <span id="shot-label"></span>
+          <button type="button" id="shot-allow" class="text" hidden>Allow</button>
+          <button type="button" id="shot-drop" class="icon small" aria-label="Leave the window out" title="Leave the window out">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8" /></svg>
+          </button>
+        </div>
+        <div class="row">
+          <textarea id="text" rows="1" maxlength="20000" placeholder="Ask anything" aria-label="Question"></textarea>
+          <button type="button" id="mic" class="icon" aria-label="Dictate" title="Dictate">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 8.25v3.5M8.17 4.5v11M11.83 6.25v7.5M15.5 8.5v3" /></svg>
+          </button>
+          <button type="submit" id="send" class="icon" aria-label="Ask" title="Ask">
+            <svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.25v-10.5M5.5 9.25 10 4.75l4.5 4.5" /></svg>
+            <svg class="halt" viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.5" /></svg>
+          </button>
+        </div>
+      </div>
+      <div id="log" role="log" aria-live="polite" tabindex="0" hidden></div>
+      <footer id="foot" hidden>
+        <button type="button" id="copy" class="text">Copy answer</button>
+        <button type="button" id="hand" class="text" title="Opens a new chat in the Claude app with this filled in">Hand to Claude</button>
+        <span id="note" role="status"></span>
+        <button type="button" id="close" class="text">Close</button>
+      </footer>
+    </form>
+  </body>
+</html>

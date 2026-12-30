@@ -1,0 +1,314 @@
+/* The question box. The window is the box's size plus 12 px around it for the
+   shadow (MARGIN in ask.rs); ask.js asks Rust to resize it when the box changes.
+   Colours follow the pet: a dark ember brown, not grey, and one orange. */
+:root {
+  color-scheme: dark;
+  --panel: #211a18;
+  --field: #2d2421;
+  --line: #41342f;
+  --text: #f6ece6;
+  --muted: #b8a59b;
+  --accent: #f5862e;
+  --on-accent: #2a1206;
+  --error: #ffab96;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Above the pet the bottom edge stays put, and the question stays next to the pet. */
+body.above {
+  justify-content: flex-end;
+}
+
+#panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: 480px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.ask {
+  flex: none;
+  padding: 8px;
+}
+
+body.above .ask {
+  order: 3;
+}
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--field);
+}
+
+.row:focus-within {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+textarea {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  padding: 4px 6px;
+  overflow-y: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  resize: none;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+textarea::placeholder {
+  color: var(--muted);
+}
+
+button {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: default;
+}
+
+button:hover:not(:disabled) {
+  background: rgba(255, 236, 226, 0.1);
+  color: var(--text);
+}
+
+button:focus-visible,
+#log:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+
+.icon.small {
+  width: 24px;
+  height: 24px;
+}
+
+svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#send,
+#send:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+#send svg {
+  stroke-width: 2.2;
+}
+
+#send .halt,
+#send.stop .go {
+  display: none;
+}
+
+#send.stop .halt {
+  display: block;
+  fill: currentColor;
+}
+
+/* The window the question is about. */
+#shot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 8px 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+#thumb {
+  width: 52px;
+  height: 34px;
+  border-radius: 4px;
+  object-fit: cover;
+  object-position: top;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+#shot-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.text {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+#shot-allow,
+#hand {
+  color: var(--accent);
+}
+
+/* The conversation. */
+#log {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 14px 4px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: auto;
+}
+
+body.above #log {
+  border-top: 0;
+}
+
+#log section + section {
+  margin-top: 14px;
+}
+
+.q {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.a {
+  overflow-wrap: anywhere;
+}
+
+.a.error {
+  color: var(--error);
+}
+
+.a.waiting {
+  color: var(--muted);
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.55;
+  }
+}
+
+.a > * {
+  margin: 0 0 8px;
+}
+
+.a ul,
+.a ol {
+  padding-left: 20px;
+}
+
+.a li + li {
+  margin-top: 3px;
+}
+
+.a code,
+.a pre {
+  border-radius: 4px;
+  background: var(--field);
+  font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace;
+}
+
+.a code {
+  padding: 1px 4px;
+}
+
+.a pre {
+  padding: 8px 10px;
+  overflow-x: auto;
+}
+
+footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 6px;
+}
+
+body.above footer {
+  order: 2;
+  padding-bottom: 0;
+}
+
+#note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .a.waiting {
+    animation: none;
+  }
+}

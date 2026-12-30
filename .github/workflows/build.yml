@@ -1,0 +1,60 @@
+name: Build
+
+# Every push to main tests the app on a Mac and replaces the download on the
+# repository's Releases page.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: app/src-tauri
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+
+      - name: Tests
+        run: |
+          node --test tests/*.mjs
+          cd app/src-tauri && cargo test
+
+      - name: Build
+        working-directory: app
+        run: |
+          npm ci
+          npx tauri build --target aarch64-apple-darwin --bundles app
+
+      - name: Check that it starts and stays up
+        run: |
+          app=app/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Ember.app
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/Ember" & pid=$!
+          sleep 8
+          kill -0 $pid
+          kill $pid
+          ditto -c -k --keepParent "$app" Ember.zip
+
+      - name: Publish the download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view mac >/dev/null 2>&1 || gh release create mac --title "Ember for Mac" --notes "For Macs with an Apple chip (M1 or later)."
+          gh release upload mac Ember.zip --clobber

@@ -1,0 +1,214 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  font: 500 12px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+/* The pet sits above the bar space, centred. Size, rows and bar space come from main.js. */
+#pet {
+  position: absolute;
+  bottom: var(--bar-space, 52px);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: var(--pet-w, 120px);
+  height: var(--pet-h, 130px);
+  background-repeat: no-repeat;
+  background-size: 800% var(--rows-pct, 900%);
+  -webkit-user-drag: none;
+}
+
+#pet.pixel {
+  image-rendering: pixelated;
+}
+
+/* Small dark pill above the pet. main.js sets `top` to sit just above the sprite. */
+#bubble {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  box-sizing: border-box;
+  max-width: calc(100% - 8px);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(22, 22, 26, 0.86);
+  color: #fff;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  animation: bubble-in 160ms ease-out;
+}
+
+#bubble[hidden] {
+  display: none;
+}
+
+#bubble .text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#bubble .count {
+  flex: none;
+  margin-left: 4px;
+  opacity: 0.7;
+}
+
+#bubble .count:empty {
+  display: none;
+}
+
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(3px);
+  }
+}
+
+/* Hover pill under the pet: Write and Speak, like the Codex pet. main.js sets `left`
+   and `top` (pill.js: under the pet, or above it at the bottom of the screen, and
+   inside the work area at the sides) and shows it while the cursor is over the pet
+   or the pill. It slides when its place changes, and fades across the pet. */
+#bar {
+  --settle: cubic-bezier(0.22, 1, 0.36, 1);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(20, 20, 22, 0.9);
+  color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  animation: bar-in 120ms ease-out;
+  transition:
+    opacity 120ms ease-out,
+    left 220ms var(--settle),
+    top 220ms var(--settle);
+}
+
+/* Moving across the pet: out where it is, then in at the new place with a drift. */
+#bar.swap {
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+}
+
+#bar.drift-up {
+  animation: bar-drift-up 200ms var(--settle);
+}
+
+#bar.drift-down {
+  animation: bar-drift-down 200ms var(--settle);
+}
+
+#bar[hidden] {
+  display: none;
+}
+
+#bar.out {
+  opacity: 0;
+}
+
+#bar button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+
+/* The lighter circle behind a hovered icon. */
+#bar button::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background 120ms ease-out;
+}
+
+#bar button:hover::before,
+#bar button.hot::before {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+#bar button:active::before {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+#bar button:focus {
+  outline: none;
+}
+
+#bar svg {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#bar .sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+@keyframes bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+@keyframes bar-drift-up {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+
+@keyframes bar-drift-down {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bubble,
+  #bar {
+    animation: none;
+    transition: none;
+  }
+}
